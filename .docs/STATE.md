@@ -1,28 +1,41 @@
 # État — passation
 
-Dernière mise à jour : création de la structure (avant étape 00).
+Dernière mise à jour : fin de l'étape 00 (recherche). Prochaine : **étape 01**.
 
 ## Fait
-- Structure : `CLAUDE.md`, `.docs/*`, `README.md`, `LICENSE` (GPL-2.0, texte officiel).
-- Workspace Cargo : `xdongle-core` (lib vide), `xdongled` (bin affichant la version).
-- `rust-toolchain.toml` : Rust 1.100.1 + rustfmt + clippy.
-- `scripts/setup-dev.sh` : préparation d'une machine de dev (apt + rustup + gh).
-- CI GitHub Actions : fmt, clippy, test.
-- Dépôt GitHub : `git@github.com:AdamRse/xdongle.git`, branche `main`.
+- Structure : `CLAUDE.md`, `.docs/*`, `README.md`, `LICENSE` (GPL-2.0).
+- Workspace Cargo : `xdongle-core` (lib vide), `xdongled` (bin affichant la version). Aucun code applicatif encore.
+- `rust-toolchain.toml` : Rust 1.100.1 + rustfmt + clippy. `scripts/setup-dev.sh`. CI GitHub Actions (fmt, clippy, test).
+- Étape 00 :
+  - dongle identifié : `045e:02e6` (détails `SPECS.md` « Matériel ») ;
+  - `PROTOCOL.md` complet (USB, firmware, init MT76, Wi-Fi, GIP, modèles, sources) ;
+  - `SPECS.md` : conflit noyau, crates, firmware, exposition uinput ;
+  - `ROADMAP.md` affinée (+ étape 12 optionnelle chiffrement).
 
-## Décisions
-- Licence GPL-2.0-or-later.
-- Workspace 2 crates.
-- Périmètre : Xbox One, multi-manettes, vibrations, Series X|S / Elite. Pas d'audio.
-- Distribution : scripts puis `.deb`.
-- Livraison : fusion + push direct sur `main` autorisés (précautions dans `WORKFLOW.md` §10), plus de PR.
-- Portabilité : `rust-toolchain.toml` + `scripts/setup-dev.sh` + section README « Reprendre le développement ».
+## Décisions (étape 00)
+- Conflit `mt76x2u` : **détachement au démarrage** du seul dongle (pas de blacklist globale). Repli possible : alias modprobe ciblé (méthode xow), à proposer à l'utilisateur seulement si nécessaire.
+- USB : **nusb** (100 % Rust) → plus de dépendance libusb.
+- Authentification/chiffrement GIP : **reporté** (étape 12 optionnelle).
+- Référence d'implémentation : xone (dlundqvist) pour MT76/GIP (plus robuste : attente des réponses MCU, effacement des clés, idle time, RF patch) ; xow pour l'organisation userspace (threads, signaux).
+- Threads bloquants, pas de runtime async.
+- uinput : crate `evdev`, identité VID/PID réelle de la manette.
+- Firmware : `/usr/local/lib/firmware/xdongle/xdongle_<pid>.bin` ; réutilise aussi les fichiers xone/xow s'ils existent.
 
 ## Pièges
-- Machine de dev initiale : pas de compilateur C au départ → `build-essential` requis (linker `cc`), sinon `cargo build` échoue (`cargo check` passe).
-- `gh` absent au départ : installé par `setup-dev.sh`, puis `gh auth login`.
+- **`mt76x2u` capture le dongle** (noyau ≥ 6.x, ici 7.0) : interface `wlx6245b4f28dfc`, firmware MediaTek générique chargé dans la puce. Le reset firmware de xone ne ré-uploade pas → insuffisant ici. Tester la méthode xow (reset IVB `0x01` + ré-upload) à l'étape 02.
+- Le chip se **déconnecte brièvement de l'USB** ~après le load IVB : attendre 500 ms avant de poller (xone). Avec nusb, le handle peut devenir invalide → prévoir réouverture.
+- SRAM des clés WCID non initialisée → effacer à l'init, sinon manette associée mais muette.
+- RF patch (`0x0130` bit 19) obligatoire aussi au démarrage à froid, sinon pas de beacon.
+- MCU sans contrôle de flux : pendant l'init, attendre chaque réponse (séquence) sinon blocage jusqu'au débranchement.
+- Rumble : ≥ 10 ms entre paquets.
+- `evdev::process_ff_upload` panique si mauvais code d'événement.
+- Droits actuels : `/dev/bus/usb/001/xxx` = `root:root 664` → l'utilisateur ne peut pas ouvrir le dongle sans sudo (règle udev étape 06). `/dev/uinput` a une ACL (`+`).
+- Shell non interactif de l'agent : `cargo` absent du `PATH` → `export PATH=$HOME/.cargo/bin:$PATH`.
+- Machine de dev : `cabextract`/`bsdtar` absents, `7z` présent.
+- Machine de dev initiale : pas de compilateur C au départ → `build-essential` requis (linker `cc`).
 
-## En suspens pour l'étape 00
-- Modèle de dongle inconnu : demander à l'utilisateur de le brancher et de fournir `lsusb | grep 045e`.
-- Choix des crates (USB, uinput, logs).
-- Affiner `ROADMAP.md` après la recherche.
+## En suspens pour l'étape 01
+- Retirer libusb de CI/`setup-dev.sh`/README, ajouter `cabextract`.
+- `fetch-firmware.sh` + `--probe` (détails `ROADMAP.md`).
+- `--probe` doit fonctionner sans root si possible (énumération sysfs/nusb sans ouverture) ; ouverture du dongle = étape 02.
+- Ajouter dépendances : `nusb 0.2`, `thiserror 2`, `log 0.4` (core) ; `anyhow 1`, `env_logger 0.11`, `lexopt 0.3` (xdongled). `evdev`/`signal-hook` plus tard.

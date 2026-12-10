@@ -7,37 +7,87 @@
 ## Périmètre
 - Inclus : boutons/sticks/gâchettes, plusieurs manettes (jusqu'à 8), vibrations, Series X|S / Elite.
 - Exclu : casque audio, manettes filaires USB, interface graphique, remapping.
+- Reporté (étape optionnelle) : authentification GIP + chiffrement radio (AES-CCMP). Manettes fonctionnelles sans (prouvé par xow).
 
 ## Matériel
-- Dongle : puce Wi-Fi MediaTek MT76xx, protocole GIP propriétaire.
-- Modèle prioritaire : **[À COMPLÉTER étape 00 : `lsusb | grep 045e`]**.
-- IDs connus (à confirmer étape 00) : `045e:02e6` (2015), `045e:02fe` (2017), `045e:02f9`, `045e:091e`.
+- Dongle : puce Wi-Fi MediaTek MT7612U (ASIC `7632`), firmware Microsoft propriétaire, protocole GIP.
+- **Modèle prioritaire : `045e:02e6`** (« Xbox Wireless Adapter for Windows », 2015, gros modèle).
+  - Machine de l'utilisateur : bus 1 port 6, USB 2.0 High Speed, `bcdDevice 1.00`, produit `XBOX ACC`, série `112058`.
+  - Adresse MAC efuse : `62:45:b4:f2:8d:fc` (préfixe `62:45` valide, pas la MAC contrefaite connue).
+- Autres modèles (étape 10, non testés) :
+
+| PID | Modèle | Firmware (cab) |
+|---|---|---|
+| `02e6` | 2015, gros | `FW_ACC_00U.bin` |
+| `02fe` | 2017, slim | `FW_ACC_00U.bin` (autre cab) |
+| `02f9` | intégré (?) | `FW_ACC_CL.bin` |
+| `091e` | Surface Book 2 intégré | `FW_ACC_BR.bin` |
+
+## Conflit avec le noyau (constaté étape 00)
+- Noyau ≥ 6.x : `mt76x2u` déclare `045e:02e6` et `045e:02fe` → le dongle devient une clé Wi-Fi (`wlx…`), firmware MediaTek générique (`mt7662.bin` + ROM patch) chargé dans la puce.
+- Décision utilisateur : **pas de blacklist globale de `mt76x2u`**.
+- Stratégie :
+  1. Démarrage : `detach_and_claim_interface` (nusb) → retire `mt76x2u` pour ce seul dongle.
+  2. Firmware déjà chargé (registre `FCE_DMA_ADDR` ≠ 0) → reset firmware puis upload du firmware Microsoft (à valider étape 02 : le firmware MediaTek générique reste peut-être résident).
+  3. Si (2) échoue sur matériel : alias modprobe ciblé (méthode xow) installé par `install.sh` (étape 06) → empêche le chargement auto de `mt76x2u` pour ces seuls IDs, autres clés MT7612U non affectées. À proposer à l'utilisateur avant.
 
 ## Architecture
-- 100 % espace utilisateur : libusb (dongle) + uinput (manettes virtuelles). Aucun module kernel.
+- 100 % espace utilisateur : usbfs via `nusb` (dongle) + uinput (manettes virtuelles). Aucun module kernel.
 - Un seul processus, démarré à la demande (udev → systemd) au branchement du dongle.
 - Workspace Cargo :
-  - `crates/xdongle-core` (lib) : USB, MT76, Wi-Fi, GIP, abstraction manette. Réutilisable. Pas de `main`, pas de logique systemd.
-  - `crates/xdongled` (bin) : service, CLI, logs, intégration uinput/systemd.
+  - `crates/xdongle-core` (lib) : USB, MT76, Wi-Fi, GIP, abstraction manette. Réutilisable. Pas de `main`, pas de logique systemd, pas d'uinput.
+  - `crates/xdongled` (bin) : service, CLI, logs, intégration uinput/systemd, signaux.
 - Accès matériel derrière des traits → tests avec mocks / trames simulées.
-- Couches (à confirmer étape 00) : `usb` → `mt76` → `wlan` → `gip` → `input` (uinput).
+- Couches :
+  - `usb` : trait `UsbTransport` (control in/out vendeur, bulk out, bulk in avec buffers réutilisés). Impl réelle nusb ; impl mock pour tests.
+  - `mt76` : registres, efuse, MCU (commandes + séquences), upload firmware, init radio, canaux, LED, beacon.
+  - `wlan` : décodage RX (FCE info, RXWI, en-tête 802.11), table de clients (16 WCID, 8 manettes max exposées), appairage, association.
+  - `gip` : en-tête varint, chunks, ack, handshake, décodage des rapports (zéro allocation).
+  - `input` (dans `xdongled`) : uinput via `evdev`, FF_RUMBLE.
+- Threads (pas d'async runtime) :
+  - 1 thread lecture EP 5 IN (événements MCU / réponses commandes).
+  - 1 thread lecture EP 4 IN (paquets WLAN / données manettes).
+  - 1 thread par manette pour le retour de force uinput (lecture bloquante du fd uinput).
+  - Thread principal : signaux (`SIGINT`, `SIGTERM`, `SIGUSR1` = appairage).
+  - Écritures USB EP 4 OUT sérialisées (mutex).
 
 ## Firmware
-- Propriétaire Microsoft. **Jamais dans le dépôt** (`.gitignore` : `/firmware/`).
-- Récupéré par script depuis la source officielle (détails : étape 00 / `PROTOCOL.md`).
+- Propriétaire Microsoft. **Jamais dans le dépôt** (`.gitignore` : `/firmware/`). Non redistribuable (conditions d'utilisation Microsoft) → téléchargé sur la machine de l'utilisateur par script.
+- Source : catalogue Windows Update (URLs + SHA-256 dans `PROTOCOL.md` §2). Vérifié étape 00 pour `02e6` : URL active, SHA-256 OK.
+- Extraction : `cabextract` (paquet apt), repli `7z` ou `bsdtar`.
+- Emplacement installé : `/usr/local/lib/firmware/xdongle/xdongle_<pid>.bin` (scripts) ; `.deb` : `/usr/lib/firmware/xdongle/`.
+- Recherche par `xdongled` (ordre) : option `--firmware <fichier>` → `/usr/local/lib/firmware/xdongle/` → `/usr/lib/firmware/xdongle/` → `/lib/firmware/xone_dongle_<pid>.bin` (réutilise xone) → `/lib/firmware/xow_dongle.bin` (xow, `02e6`/`02fe` seulement).
+- Contrôle au chargement : taille = 32 + ILM + DLM (en-tête), sinon erreur explicite.
 
 ## Choix techniques
-- Licence : **GPL-2.0-or-later** (compatible xow GPL-2.0-or-later ; xone GPL-2.0 → reprise possible en GPL-2.0).
+- Licence : **GPL-2.0-or-later**. xow et xone : GPL-2.0-or-later (SPDX vérifié) → reprise de logique OK avec citation. Constantes MT76 d'origine OpenWrt mt76 : licence ISC (compatible) → citer.
 - Rust : version figée dans `rust-toolchain.toml` (rustup).
-- Crates : à choisir étape 00 (libusb : `rusb` probable ; uinput ; logs ; erreurs : `thiserror` côté lib).
-- Dépendances système : `build-essential`, `pkg-config`, `libusb-1.0-0-dev`.
+- Crates retenues (versions au 2026-12-10) :
+
+| Rôle | Crate | Version | Côté | Raison |
+|---|---|---|---|---|
+| USB | `nusb` | 0.2 | core (impl) | 100 % Rust, pas de libusb ; `detach_and_claim_interface` ; buffers réutilisés (`Endpoint::allocate/submit/wait_next_complete`) ; hotplug `watch_devices` |
+| uinput | `evdev` | 0.13 | xdongled | `VirtualDevice` + FF (`with_ff`, `process_ff_upload`) |
+| Erreurs lib | `thiserror` | 2 | core | types d'erreur dédiés |
+| Erreurs bin | `anyhow` | 1 | xdongled | contexte d'erreur |
+| Logs | `log` + `env_logger` | 0.4 / 0.11 | core / xdongled | stderr → journald ; niveau via `RUST_LOG` / `-v` |
+| CLI | `lexopt` | 0.3 | xdongled | minimal, sans dépendances |
+| Signaux | `signal-hook` | 0.4 | xdongled | itérateur bloquant, pas de polling |
+
+- Pièges crates : `evdev::process_ff_upload` panique si le code n'est pas `UI_FF_UPLOAD` → tester le code avant. `nusb` : API `MaybeFuture` → `.wait()` en mode bloquant.
+- Dépendances système : `build-essential` (linker), `pkg-config`. **`libusb-1.0-0-dev` plus nécessaire** (à retirer de CI/`setup-dev.sh` étape 01). Exécution : `cabextract` (ou `7z`), `curl`.
 - Distribution : scripts `install.sh`/`uninstall.sh` (étape 06), puis paquet `.deb` (étape 11).
-- Cible : Debian/Ubuntu/Mint en priorité.
+- Cible : Debian/Ubuntu/Mint en priorité (testé : Ubuntu 26.04, noyau 7.0).
+
+## Exposition uinput (étape 05)
+- Identité : VID/PID/version de la manette (paquet Announce) → reconnue nativement par SDL/Steam comme manette Xbox One.
+- Nom : `Microsoft Xbox One Controller` (ajusté selon PID).
+- Mapping (identique xpad/xone) : `BTN_A/B/X/Y`, `BTN_TL/TR`, `BTN_THUMBL/R`, `BTN_START` (Menu), `BTN_SELECT` (View), `BTN_MODE` (Guide), `ABS_X/Y/RX/RY` (−32768..32767, Y inversés), `ABS_Z/RZ` (0..1023), `ABS_HAT0X/Y` (croix). Series : `KEY_RECORD` (Partage). Elite : `BTN_GRIPL/L2/R/R2` (palettes).
 
 ## Performance
 - Aucune allocation dans la boucle de lecture des entrées (buffers préalloués, tailles fixes).
 - Latence ajoutée < 1 ms.
-- CPU au repos (manette connectée, inactive) ~0 % : I/O bloquantes ou événementielles, pas de polling actif.
+- CPU au repos (manette connectée, inactive) ~0 % : I/O bloquantes, pas de polling actif. Timeout bulk IN long (≥ 1 s) uniquement pour vérifier l'arrêt.
 - Viser les vieilles machines.
 
 ## Conventions
