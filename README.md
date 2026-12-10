@@ -78,28 +78,79 @@ Si la règle de repli `mt76x2u` a été installée (voir Dépannage) :
 
 ## Reprendre le développement sur une nouvelle machine
 Testé sur Ubuntu 26.04. Devrait fonctionner sur toute distribution basée sur Debian.
+Tout ce qui compte est dans le dépôt GitHub (code + `.docs/`). Ce qui **n'est pas** dans le dépôt et doit être refait sur chaque machine : outils (Rust…), connexion GitHub, firmware Microsoft, règle de repli `mt76x2u` éventuelle.
 
-1. Installer git et cloner le dépôt :
+### 1. Connexion à GitHub (avant de cloner)
+Le dépôt est cloné en SSH : il faut une clé SSH reconnue par GitHub. Le plus simple est de passer par `gh`, qui crée et enregistre la clé :
+```bash
+sudo apt update && sudo apt install -y git gh
+gh auth login
+```
+Répondre : `GitHub.com` → `SSH` → générer une nouvelle clé (`Y`, phrase de passe au choix) → `Login with a web browser`.
+Vérifier : `ssh -T git@github.com` → `Hi AdamRse! You've successfully authenticated…`.
+
+Configurer l'auteur des commits (une seule fois par machine) :
+```bash
+git config --global user.name "AdamRse"
+git config --global user.email "<ton e-mail GitHub>"
+```
+
+### 2. Récupérer le projet
+```bash
+mkdir -p ~/dev/projets && cd ~/dev/projets
+git clone git@github.com:AdamRse/xdongle.git
+cd xdongle
+```
+
+### 3. Installer l'environnement
+```bash
+./scripts/setup-dev.sh        # demande le mot de passe sudo
+```
+Installe : outils de compilation, `cabextract` (extraction du firmware), `gh`, `evtest`, `joystick`, et Rust dans la version exacte fixée par `rust-toolchain.toml` (1.100.1, avec `rustfmt` et `clippy`). Compile et lance les tests à la fin.
+
+Puis **ouvrir un nouveau terminal** (pour que `cargo` soit dans le `PATH`), ou : `source ~/.cargo/env`.
+
+### 4. Vérifier que tout est vert
+Les trois commandes que l'agent lance avant chaque commit :
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+Résultat attendu : aucune erreur, et `test result: ok` pour chaque bloc de tests.
+
+### 5. Firmware du dongle (dongle branché)
+Le firmware n'est jamais dans le dépôt : le récupérer sur la nouvelle machine.
+```bash
+./scripts/fetch-firmware.sh
+cargo build --release
+./target/release/xdongled --probe
+```
+Résultat attendu : dongle détecté, firmware trouvé. « permission denied » sur l'accès USB est normal (sans `sudo`).
+
+### 6. Claude Code
+- Installer Claude Code et se connecter (voir la documentation officielle), puis le lancer **depuis le dossier `xdongle`** : `claude`.
+- L'agent ne se souvient pas des conversations passées, ni de l'ancienne machine : c'est voulu. Il lit `CLAUDE.md` → `.docs/WORKFLOW.md` → `.docs/STATE.md`, qui contiennent tout l'historique utile.
+
+### 7. Reprendre là où on en est
+L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
+
+**État au 2026-12-10 : étape 02 codée, validation matérielle « essai 3 » à faire** (correctif LED : le service continue de lire le dongle pendant qu'il tourne).
+
+1. Débrancher/rebrancher le dongle (pour partir d'un état propre).
+2. Lancer :
    ```bash
-   sudo apt install -y git
-   git clone git@github.com:AdamRse/xdongle.git
-   cd xdongle
+   cargo build --release
+   sudo ./target/release/xdongled -v
    ```
-2. Lancer le script de préparation (demande le mot de passe sudo) :
-   ```bash
-   ./scripts/setup-dev.sh
-   ```
-   Il installe : outils de compilation, `cabextract` (extraction du firmware), `gh` (GitHub en ligne de commande), `evtest`, et Rust dans la version exacte fixée par `rust-toolchain.toml`. Il compile et teste le projet pour vérifier.
-3. Ouvrir un nouveau terminal (pour que Rust soit dans le `PATH`), puis se connecter à GitHub :
-   ```bash
-   gh auth login
-   ```
-4. Vérifier que tout est prêt :
-   ```bash
-   cargo test --workspace
-   ```
-   Résultat attendu : `test result: ok`.
-5. Reprendre le travail avec l'agent : lui dire « Tu peux faire l'étape XX » (l'étape suivante est indiquée dans `.docs/STATE.md` et `.docs/ROADMAP.md`).
+   Attendu : `firmware running`, puis `dongle ready` ; la LED clignote ~3 s puis **s'éteint** ; l'interface Wi-Fi `wlx…` du dongle disparaît de `ip link`.
+3. `Ctrl+C` → attendu : `dongle stopped`, LED éteinte.
+4. Donner le résultat à l'agent en collant les logs, par exemple :
+   « Validation étape 02 essai 3 : OK / pas OK (décrire la LED), voici les logs : … »
+   - Si tout est OK : l'agent passe l'étape 02 en ✅, puis dire « Tu peux faire l'étape 03 ».
+   - Sinon : l'agent analyse les logs et corrige l'étape 02 avant d'aller plus loin.
+
+Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (protocole, logique), réutilisable dans d'autres logiciels.
