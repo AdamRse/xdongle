@@ -7,6 +7,7 @@
 //! one is only sent once the MCU answered. If an answer is missing, waiting is
 //! disabled for the rest of the sequence (as xone does).
 
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::message::{RxInfo, command_info, event};
@@ -57,6 +58,43 @@ pub struct Channel {
     pub power: u8,
 }
 
+/// Hands command responses from the event endpoint reader to the thread
+/// waiting for them, once the endpoint is read continuously (after init).
+/// Same role as xone's `resp_seq` + `resp_wait`.
+#[derive(Debug, Default)]
+pub struct ResponseSignal {
+    /// Sequence number of the last response (0 = none since the reset).
+    seq: Mutex<u8>,
+    cond: Condvar,
+}
+
+impl ResponseSignal {
+    /// New signal, no response yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Called by the event endpoint reader for every command response.
+    pub fn notify(&self, seq: u8) {
+        *self.seq.lock().unwrap_or_else(PoisonError::into_inner) = seq;
+        self.cond.notify_all();
+    }
+
+    fn reset(&self) {
+        *self.seq.lock().unwrap_or_else(PoisonError::into_inner) = 0;
+    }
+
+    /// Wait until the response to `seq` arrives; `false` on timeout.
+    fn wait(&self, seq: u8, timeout: Duration) -> bool {
+        let guard = self.seq.lock().unwrap_or_else(PoisonError::into_inner);
+        let (guard, _) = self
+            .cond
+            .wait_timeout_while(guard, timeout, |s| *s != seq)
+            .unwrap_or_else(PoisonError::into_inner);
+        *guard == seq
+    }
+}
+
 impl<T: UsbTransport> Mt76<T> {
     /// Send an MCU command made of `parts`. Waits for the response when
     /// `wait` is set and response waiting is enabled.
@@ -73,6 +111,11 @@ impl<T: UsbTransport> Mt76<T> {
             self.msg.put(p);
         }
         let data = self.msg.finish(command_info(cmd, seq));
+        if seq != 0
+            && let Some(signal) = &self.responses
+        {
+            signal.reset();
+        }
         self.usb.bulk_out(data)?;
         if seq != 0 && !self.wait_response(seq)? {
             log::warn!("no response to MCU command {cmd}, not waiting anymore");
@@ -90,6 +133,9 @@ impl<T: UsbTransport> Mt76<T> {
     /// Read the event endpoint until the response to `seq` arrives.
     /// Returns `false` on timeout. Other messages are dropped (logged).
     fn wait_response(&mut self, seq: u8) -> Result<bool> {
+        if let Some(signal) = &self.responses {
+            return Ok(signal.wait(seq, RESPONSE_TIMEOUT));
+        }
         let deadline = Instant::now() + RESPONSE_TIMEOUT;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -119,6 +165,15 @@ impl<T: UsbTransport> Mt76<T> {
                 );
             }
         }
+    }
+
+    /// Once the event endpoint is read continuously by another thread
+    /// (after init), commands wait for their responses through `signal`,
+    /// which that reader feeds. Waiting is re-enabled unless a response was
+    /// already missed (xone keeps waiting at runtime as well).
+    pub fn attach_responses(&mut self, signal: Arc<ResponseSignal>) {
+        self.responses = Some(signal);
+        self.wait_resp = !self.missed_resp;
     }
 
     /// Enable or disable waiting for command responses.
