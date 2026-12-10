@@ -28,6 +28,53 @@ pub enum FirmwareStart {
     Disconnected,
 }
 
+/// Full start of a dongle: open it, upload and start the firmware, reopen
+/// it if it dropped off the bus meanwhile, then initialise the radio.
+///
+/// `open(reconnect)` returns a transport; `reconnect` is `true` when the
+/// dongle must be found again after re-enumeration.
+pub fn bring_up<T, F>(mut open: F, fw: &Firmware<'_>) -> Result<Mt76<T>>
+where
+    T: UsbTransport,
+    F: FnMut(bool) -> std::result::Result<T, UsbError>,
+{
+    bring_up_with(&mut open, fw, std::thread::sleep)
+}
+
+pub(super) fn bring_up_with<T, F>(
+    open: &mut F,
+    fw: &Firmware<'_>,
+    sleep: fn(Duration),
+) -> Result<Mt76<T>>
+where
+    T: UsbTransport,
+    F: FnMut(bool) -> std::result::Result<T, UsbError>,
+{
+    let mut mt = Mt76::new(open(false)?);
+    mt.set_sleep(sleep);
+    if mt.load_firmware(fw)? == FirmwareStart::Disconnected {
+        log::info!("dongle dropped off the bus while starting the firmware: reopening");
+        drop(mt);
+        mt = Mt76::new(open(true)?);
+        mt.set_sleep(sleep);
+        mt.wait_firmware_started()?;
+    }
+    mt.init_radio()?;
+    Ok(mt)
+}
+
+/// Map an error seen after the firmware start: USB errors mean the chip is
+/// re-enumerating.
+fn usb_drop(e: Mt76Error) -> Result<FirmwareStart> {
+    match e {
+        Mt76Error::Usb(usb) => {
+            log::debug!("USB error after firmware start ({usb}): assuming re-enumeration");
+            Ok(FirmwareStart::Disconnected)
+        }
+        other => Err(other),
+    }
+}
+
 impl<T: UsbTransport> Mt76<T> {
     /// Whether a firmware (any) is running: `FCE_DMA_ADDR` is non-zero.
     pub fn firmware_running(&self) -> Result<bool> {
@@ -52,15 +99,16 @@ impl<T: UsbTransport> Mt76<T> {
         self.write_reg(regs::FCE_DMA_ADDR | regs::CFG, 0)?;
         // Without the RF patch the radio stays silent (no beacon).
         self.apply_rf_patch()?;
-        match self.dev_mode(regs::DEV_MODE_LOAD_IVB) {
-            Err(Mt76Error::Usb(UsbError::Disconnected)) => return Ok(FirmwareStart::Disconnected),
-            other => other?,
+        // The chip drops off the bus around the start: any USB error from
+        // here on is reported as a disconnect so the caller reopens it (and
+        // fails there if the dongle is really gone).
+        if let Err(e) = self.dev_mode(regs::DEV_MODE_LOAD_IVB) {
+            return usb_drop(e);
         }
         self.sleep(FIRMWARE_START_DELAY);
         match self.wait_firmware_started() {
             Ok(()) => Ok(FirmwareStart::Running),
-            Err(Mt76Error::Usb(UsbError::Disconnected)) => Ok(FirmwareStart::Disconnected),
-            Err(e) => Err(e),
+            Err(e) => usb_drop(e),
         }
     }
 
@@ -278,6 +326,68 @@ mod tests {
         );
         chip.set_cfg(regs::FCE_DMA_ADDR, 0x01);
         assert_eq!(mt.wait_firmware_started(), Ok(()));
+    }
+
+    fn no_sleep(_: Duration) {}
+
+    #[test]
+    fn bring_up_reopens_after_disconnect() {
+        let data = image();
+        let fw = Firmware::parse(&data).unwrap();
+        let first = FakeChip::new();
+        first.set_disconnect_after_ivb(true);
+        // Re-enumerated device: firmware already started.
+        let second = FakeChip::new();
+        second.set_cfg(regs::FCE_DMA_ADDR, 0x01);
+        let mut calls = Vec::new();
+        let mut open = |reconnect: bool| {
+            calls.push(reconnect);
+            Ok(std::sync::Arc::clone(if reconnect {
+                &second.mock
+            } else {
+                &first.mock
+            }))
+        };
+        let mt = bring_up_with(&mut open, &fw, no_sleep).unwrap();
+        assert_eq!(calls, [false, true]);
+        assert!(!mt.missed_response());
+        // The radio was initialised on the reopened device only.
+        assert!(!second.mock.ops().iter().any(|op| matches!(
+            op,
+            Op::ControlOut {
+                request: regs::vend::DEV_MODE,
+                ..
+            }
+        )));
+        assert!(second.mock.ops().len() > 300);
+    }
+
+    #[test]
+    fn bring_up_without_disconnect_opens_once() {
+        let data = image();
+        let fw = Firmware::parse(&data).unwrap();
+        let chip = FakeChip::new();
+        let mut calls = 0;
+        let mut open = |_| {
+            calls += 1;
+            Ok(std::sync::Arc::clone(&chip.mock))
+        };
+        bring_up_with(&mut open, &fw, no_sleep).unwrap();
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn bring_up_propagates_open_errors() {
+        let data = image();
+        let fw = Firmware::parse(&data).unwrap();
+        let mut open = |_| -> std::result::Result<
+            std::sync::Arc<crate::usb::mock::MockTransport>,
+            UsbError,
+        > { Err(UsbError::PermissionDenied) };
+        assert_eq!(
+            bring_up_with(&mut open, &fw, no_sleep).err(),
+            Some(Mt76Error::Usb(UsbError::PermissionDenied))
+        );
     }
 
     #[test]

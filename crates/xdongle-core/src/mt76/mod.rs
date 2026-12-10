@@ -21,7 +21,7 @@ pub mod regs;
 #[allow(dead_code)] // helpers shared by several test modules
 mod testing;
 
-pub use boot::{FIRMWARE_START_DELAY, FirmwareStart};
+pub use boot::{FIRMWARE_START_DELAY, FirmwareStart, bring_up};
 pub use mcu::{Bandwidth, Channel, LedMode, RESPONSE_TIMEOUT};
 
 use message::MessageBuf;
@@ -68,6 +68,8 @@ pub struct Mt76<T: UsbTransport> {
     seq: u8,
     /// Wait for a response after each command (during initialisation).
     wait_resp: bool,
+    /// A command response was missed (MCU unresponsive or foreign firmware).
+    missed_resp: bool,
     /// Sleep function (replaced in tests).
     sleep: fn(Duration),
     /// Radio MAC address.
@@ -87,6 +89,7 @@ impl<T: UsbTransport> Mt76<T> {
             resp: vec![0; BulkIn::Event.transfer_len()],
             seq: 0,
             wait_resp: false,
+            missed_resp: false,
             sleep: std::thread::sleep,
             address: [0; 6],
             channels: radio::CHANNELS,

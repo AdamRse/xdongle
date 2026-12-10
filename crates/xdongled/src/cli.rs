@@ -5,7 +5,7 @@ use std::path::PathBuf;
 /// What the program should do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Run the service (not implemented yet).
+    /// Run the service (default).
     Run,
     /// Read-only diagnostic of the dongle setup.
     Probe,
@@ -31,6 +31,9 @@ pub const USAGE: &str = "\
 Usage: xdongled [options]
 
 Userspace driver for the Xbox One wireless dongle.
+
+Without option: initialise the dongle and keep it running until Ctrl+C
+(or SIGTERM). Needs root for now (`sudo xdongled`).
 
 Options:
   --probe              check the dongle, kernel driver, firmware and access

@@ -75,8 +75,9 @@ impl<T: UsbTransport> Mt76<T> {
         let data = self.msg.finish(command_info(cmd, seq));
         self.usb.bulk_out(data)?;
         if seq != 0 && !self.wait_response(seq)? {
-            log::info!("no response to MCU command {cmd}, not waiting anymore");
+            log::warn!("no response to MCU command {cmd}, not waiting anymore");
             self.wait_resp = false;
+            self.missed_resp = true;
         }
         Ok(())
     }
@@ -123,6 +124,13 @@ impl<T: UsbTransport> Mt76<T> {
     /// Enable or disable waiting for command responses.
     pub fn set_wait_responses(&mut self, wait: bool) {
         self.wait_resp = wait;
+    }
+
+    /// Whether a command response was missed since the driver was created.
+    /// With Microsoft's firmware every command is answered: a miss hints at
+    /// an unresponsive MCU or a foreign firmware.
+    pub fn missed_response(&self) -> bool {
+        self.missed_resp
     }
 
     /// Whether commands still wait for responses.
@@ -279,6 +287,7 @@ mod tests {
         mt.set_wait_responses(true);
         mt.calibrate(regs::CAL_RC, 0).unwrap();
         assert!(!mt.waits_responses());
+        assert!(mt.missed_response());
         mt.calibrate(regs::CAL_RC, 0).unwrap();
         let out = bulk(&chip.mock.take_ops());
         assert_eq!(command_seq(&out[0]), 1);
@@ -297,6 +306,7 @@ mod tests {
         mt.set_wait_responses(true);
         mt.load_cr(regs::CR_MODE_RF_BBP).unwrap();
         assert!(mt.waits_responses());
+        assert!(!mt.missed_response());
     }
 
     #[test]
