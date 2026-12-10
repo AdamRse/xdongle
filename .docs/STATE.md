@@ -15,6 +15,7 @@ Dernière mise à jour : création de la structure (avant étape 00).
 - Workspace 2 crates.
 - Périmètre : Xbox One, multi-manettes, vibrations, Series X|S / Elite. Pas d'audio.
 - Distribution : scripts puis `.deb`.
+- Livraison : fusion + push direct sur `main` autorisés (précautions dans `WORKFLOW.md` §10), plus de PR.
 - Portabilité : `rust-toolchain.toml` + `scripts/setup-dev.sh` + section README « Reprendre le développement ».
 
 ## Pièges

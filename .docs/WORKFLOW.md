@@ -31,7 +31,13 @@ Rappel : une étape = un agent. Aucun accès aux conversations passées → seul
    - `ROADMAP.md` : statuts ; affiner les étapes suivantes si nécessaire.
    - `SPECS.md` / `PROTOCOL.md` : si changement.
    - `README.md` (français) : installation, désinstallation, dépannage, reprise du projet sur une nouvelle machine.
-10. **Livraison** : `git push -u origin dev/etape-XX`, puis `gh pr create --base main` avec résumé (lots, tests, checklist matérielle). **Jamais de push direct sur `main`.** L'utilisateur fusionne après validation manuelle.
+10. **Livraison** (push direct sur `main` autorisé, avec précautions) :
+    - `git push -u origin dev/etape-XX` (trace de la branche).
+    - `git switch main && git pull --ff-only` ; si `main` a bougé : `git rebase main` sur la branche, relancer fmt/clippy/test.
+    - `git merge --no-ff dev/etape-XX` puis relancer fmt/clippy/test sur `main`.
+    - `git push origin main` seulement si tout est vert.
+    - Interdits : `push --force`, réécriture de l'historique de `main`, push avec tests rouges ou conflits non résolus.
+    - Message final à l'utilisateur : résumé (lots, tests) + checklist matérielle.
 
 ## Règles permanentes
 - Firmware Microsoft : **jamais commité**. Récupéré par script uniquement.

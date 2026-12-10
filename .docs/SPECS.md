@@ -46,4 +46,4 @@
 - Erreurs explicites : `Result` + types d'erreur dédiés dans la lib.
 - Code inspiré de xow/xone : commentaire citant fichier source + licence.
 - Code, commentaires, commits : anglais. `.docs/` : français télégraphique. `README.md` : français.
-- Branches : `dev/etape-XX` → PR vers `main`. Jamais de push direct sur `main`.
+- Branches : `dev/etape-XX`, fusionnée dans `main` puis push (précautions : `WORKFLOW.md` §10).
