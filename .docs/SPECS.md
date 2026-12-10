@@ -55,6 +55,7 @@
 - Propriétaire Microsoft. **Jamais dans le dépôt** (`.gitignore` : `/firmware/`). Non redistribuable (conditions d'utilisation Microsoft) → téléchargé sur la machine de l'utilisateur par script.
 - Source : catalogue Windows Update (URLs + SHA-256 dans `PROTOCOL.md` §2). Vérifié étape 00 pour `02e6` : URL active, SHA-256 OK.
 - Extraction : `cabextract` (paquet apt), repli `7z` ou `bsdtar`.
+- Script : `scripts/fetch-firmware.sh` (dongle branché par défaut, `--pid`, `--accept-license`, `--dest`). sudo uniquement pour la copie finale.
 - Emplacement installé : `/usr/local/lib/firmware/xdongle/xdongle_<pid>.bin` (scripts) ; `.deb` : `/usr/lib/firmware/xdongle/`.
 - Recherche par `xdongled` (ordre) : option `--firmware <fichier>` → `/usr/local/lib/firmware/xdongle/` → `/usr/lib/firmware/xdongle/` → `/lib/firmware/xone_dongle_<pid>.bin` (réutilise xone) → `/lib/firmware/xow_dongle.bin` (xow, `02e6`/`02fe` seulement).
 - Contrôle au chargement : taille = 32 + ILM + DLM (en-tête), sinon erreur explicite.
@@ -75,7 +76,7 @@
 | Signaux | `signal-hook` | 0.4 | xdongled | itérateur bloquant, pas de polling |
 
 - Pièges crates : `evdev::process_ff_upload` panique si le code n'est pas `UI_FF_UPLOAD` → tester le code avant. `nusb` : API `MaybeFuture` → `.wait()` en mode bloquant.
-- Dépendances système : `build-essential` (linker), `pkg-config`. **`libusb-1.0-0-dev` plus nécessaire** (à retirer de CI/`setup-dev.sh` étape 01). Exécution : `cabextract` (ou `7z`), `curl`.
+- Dépendances système : `build-essential` (linker), `pkg-config`. `libusb` non utilisé (retiré étape 01). Exécution : `cabextract` (ou `7z`), `curl`.
 - Distribution : scripts `install.sh`/`uninstall.sh` (étape 06), puis paquet `.deb` (étape 11).
 - Cible : Debian/Ubuntu/Mint en priorité (testé : Ubuntu 26.04, noyau 7.0).
 

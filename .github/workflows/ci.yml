@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: System dependencies
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libusb-1.0-0-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - name: Format

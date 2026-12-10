@@ -1,5 +1,53 @@
 //! Xdongle service entry point.
 
-fn main() {
-    println!("xdongled {}", xdongle_core::VERSION);
+mod cli;
+mod probe;
+
+use std::process::ExitCode;
+
+use cli::Command;
+
+fn init_logs(verbose: u8) {
+    let default = match verbose {
+        0 => "info",
+        1 => "debug",
+        _ => "trace",
+    };
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default))
+        .format_timestamp(None)
+        .init();
+}
+
+fn main() -> ExitCode {
+    let args = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("xdongled: {e}\n\n{}", cli::USAGE);
+            return ExitCode::from(2);
+        }
+    };
+    init_logs(args.verbose);
+
+    match args.command {
+        Command::Help => {
+            print!("{}", cli::USAGE);
+            ExitCode::SUCCESS
+        }
+        Command::Version => {
+            println!("xdongled {}", xdongle_core::VERSION);
+            ExitCode::SUCCESS
+        }
+        Command::Probe => match probe::run(args.firmware.as_deref()) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                log::error!("{e:#}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::Run => {
+            log::error!("the service is not implemented yet; use --probe");
+            ExitCode::FAILURE
+        }
+    }
 }

@@ -8,7 +8,7 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - xow / xone étudiés, licences vérifiées (GPL-2.0-or-later), firmware officiel vérifié (URL + SHA-256).
 - `PROTOCOL.md` rédigé ; crates choisies (`SPECS.md`).
 
-## 01 — Outillage, firmware, détection du dongle 🔲
+## 01 — Outillage, firmware, détection du dongle ✅
 - Retirer `libusb-1.0-0-dev` de la CI, de `setup-dev.sh` et du README (nusb = 100 % Rust) ; ajouter `cabextract`.
 - `scripts/fetch-firmware.sh` (PROTOCOL §2) : table PID → URL/fichier/SHA-256 ; avertissement licence + `--accept-license` ; extraction `cabextract` (repli `7z`/`bsdtar`) ; vérif SHA-256 ; installation `/usr/local/lib/firmware/xdongle/xdongle_<pid>.bin` ; dossier temporaire nettoyé.
 - `xdongle-core` :
@@ -17,14 +17,16 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
   - trait `UsbTransport` (control in/out vendeur, bulk out, bulk in) + impl mock ;
   - impl nusb (ouverture par VID/PID, `detach_and_claim_interface`, endpoints `0x04`/`0x84`/`0x85`).
 - `xdongled` : CLI (`lexopt`), logs (`env_logger`), `--probe` : dongle détecté (modèle, bus/port), pilote noyau lié (lecture sysfs), firmware trouvé (chemin + taille valide), droits d'accès USB. **Lecture seule** : pas de détachement.
-- Validation : `xdongled --probe` sur le dongle réel.
+- Validation : `xdongled --probe` sur le dongle réel. ✅ (sans root ; accès USB refusé attendu → udev étape 06)
+- Fait en plus : `fetch-firmware.sh --dest` (tests), `list_dongles` sans ouverture.
 
 ## 02 — Initialisation du dongle (MT76) 🔲
-- Couche registres (control transfers, CFG), efuse, messages MCU (info/padding/trailer), séquences + attente réponse EP `0x85` (PROTOCOL §1).
+- Couche `mt76` sur `UsbTransport` (étape 01) : registres (control transfers, CFG), efuse, messages MCU (info/padding/trailer), séquences + attente réponse EP `0x85` (PROTOCOL §1).
 - Upload firmware + gestion « firmware déjà chargé » (PROTOCOL §2). **Point critique** : après `mt76x2u`, tester reset + ré-upload (méthode xow). Échec → proposer l'alias modprobe ciblé à l'utilisateur.
 - Init radio complète (PROTOCOL §3) : registres, effacement clés, quartz, MAC, idle time, calibrations, canaux, WoW off, beacon.
 - LED, arrêt propre (LED off, radio off).
 - Tests : séquences USB attendues comparées au mock (ordre + contenu).
+- Après load IVB : gérer `UsbError::Disconnected` → ré-énumérer et rouvrir le transport.
 - Validation : `sudo xdongled` (droits udev à l'étape 06) → logs d'init sans erreur, interface `wlx…` disparue.
 
 ## 03 — Appairage et association Wi-Fi 🔲

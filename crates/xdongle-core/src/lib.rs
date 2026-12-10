@@ -3,6 +3,10 @@
 //!
 //! This crate contains no service logic so it can be embedded in other software.
 
+pub mod firmware;
+pub mod model;
+pub mod usb;
+
 /// Library version, as declared in `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
