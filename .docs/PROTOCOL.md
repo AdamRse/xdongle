@@ -40,9 +40,9 @@ Tout est little-endian sauf mention. `BIT(n)`, `GENMASK(h,l)` : notation noyau.
 ### Messages bulk OUT (EP `0x04`)
 - Format : `info u32` + payload + padding à 4 octets + **trailer 4 octets à zéro**.
 - `info` commande MCU : `LEN[15:0]` (payload paddé) · `SEQ[19:16]` · `CMD[26:20]` · `PORT[29:27]=2` (CPU_TX) · `TYPE[31:30]=1` (cmd).
-- `info` chunk firmware : idem avec `TYPE=0`, `CMD=0`, `SEQ=0`.
+- `info` chunk firmware : xone = `TYPE=1` (cmd), `CMD=0`, `SEQ=0`, `LEN` paddé ; xow = `TYPE=0`, `LEN` non paddé. Les deux marchent ; **Xdongle suit xone** (corrigé étape 02).
 - `info` trame WLAN : `LEN` · `BIT(19)` 802.11 · `BIT(24)` WIV · `QSEL[26:25]=2` (EDCA) · `DPORT[29:27]=0` (WLAN) · `TYPE=0`.
-- Séquence (xone) : `SEQ` 1..15 (0 = pas de réponse). Pendant l'init, attendre la réponse (EP `0x85`, `EVT ≤ 2`, même `SEQ`) avant la commande suivante, timeout 1 s ; sinon le MCU sature et ne répond plus jusqu'au débranchement. Après l'init : envois sans attente (`SEQ=0`).
+- Séquence (xone) : `SEQ` 1..15 (0 = pas de réponse). `FUN_SET_OP Q_SELECT` : jamais d'attente (choisit où vont les réponses). Réponse manquante → arrêt de l'attente pour la suite (xone). Pendant l'init, attendre la réponse (EP `0x85`, `EVT ≤ 2`, même `SEQ`) avant la commande suivante, timeout 1 s ; sinon le MCU sature et ne répond plus jusqu'au débranchement. Après l'init : envois sans attente (`SEQ=0`).
 
 ### Messages bulk IN
 - `info u32` : `LEN[13:0]` · `SELF_GEN BIT(15)` · `SEQ[19:16]` · `EVT[23:20]` · `PCIE_INTR BIT(24)` · `QSEL[26:25]` · `PORT[29:27]` · `TYPE[31:30]` ; puis payload ; puis trailer 4 octets.
@@ -89,10 +89,11 @@ Tout est little-endian sauf mention. `BIT(n)`, `GENMASK(h,l)` : notation noyau.
 5. RF patch : `0x0130` (CFG) &= `~BIT(19)` (sinon radio muette, pas de beacon).
 6. Load IVB : `DEV_MODE`, `wValue=0x12`.
 7. Attendre 500 ms (le chip se déconnecte brièvement de l'USB au démarrage firmware !), puis poll `FCE_DMA_ADDR & 1 == 1`.
+   - Xdongle : toute erreur USB après le load IVB = ré-énumération probable → rouvrir (même port physique, nouvelle adresse, 5 s max) puis poll. Non vérifié sur matériel (étape 02).
 
 ### Reset firmware déjà chargé
 - xone : RF patch → load IVB (`0x12`) → poll `FCE_DMA_ADDR & 0x80000000` → 500 ms → **pas** de ré-upload (suppose firmware Microsoft déjà résident).
-- xow : RF patch → `DEV_MODE wValue=0x01` → poll `FCE_DMA_ADDR ≠ 0x80000000` → **ré-upload** complet.
+- xow : RF patch → `DEV_MODE wValue=0x01` → poll jusqu'à `FCE_DMA_ADDR == 0x80000000` (corrigé étape 02 : `pollTimeout` boucle tant que la condition est vraie) → **ré-upload** complet. **Choix Xdongle (étape 02)** : toujours cette méthode si firmware présent.
 - ⚠️ Cas Xdongle : `mt76x2u` a chargé `mt7662.bin` + ROM patch MediaTek (pas le firmware Microsoft). Reset seul (xone) = mauvais firmware. Tester étape 02 : variante xow (reset + ré-upload). Échec → débrancher/rebrancher nécessaire → alias modprobe ciblé (SPECS « Conflit »).
 
 ## 3. Init MT76 (xone `__xone_mt76_init_radio`, ordre strict)

@@ -1,48 +1,53 @@
 # État — passation
 
-Dernière mise à jour : fin de l'étape 01 (outillage, firmware, détection). Prochaine : **étape 02**.
+Dernière mise à jour : fin de l'étape 02 (init MT76), **validation matérielle en attente**. Prochaine : **étape 03** (après retour de la checklist 02).
 
 ## Fait
 - Étape 00 : recherche (`PROTOCOL.md`, `SPECS.md`, dongle `045e:02e6`).
-- Étape 01 :
-  - libusb retiré (CI, `setup-dev.sh`, README) ; `cabextract` ajouté à `setup-dev.sh`.
-  - `scripts/fetch-firmware.sh` : détecte le dongle branché (sysfs) ou `--pid` (répétable) ; licence (prompt ou `--accept-license`) ; extraction cabextract → 7z → bsdtar ; SHA-256 ; `--dest` (défaut `/usr/local/lib/firmware/xdongle`) ; sudo seulement pour la copie finale si dossier non inscriptible. **Testé en réel** (02e6, 7z, `--dest` temporaire) : 70 008 o, SHA OK.
-  - `xdongle-core` :
-    - `model` : `VENDOR_ID`, `MODELS` (4 PID, `tested`), `find_model`, `firmware_file_name()` = `xdongle_<pid>.bin`.
-    - `firmware` : `Firmware::parse` (en-tête 32 o, taille = 32+ILM+DLM), `ilm()`/`dlm()`, `search_paths` (ordre SPECS), `find_existing`, `load`.
-    - `usb` : trait `UsbTransport` (`control_in/out` vendeur-device, `bulk_out` EP 0x04, `bulk_in(BulkIn::{Wlan,Event}, buf, timeout)`), impl `Arc<T>`, `UsbError`.
-    - `usb::mock::MockTransport` : enregistre les `Op` (ControlIn/ControlOut/BulkOut), réponses scriptées (control IN, bulk IN par EP, erreurs bulk OUT).
-    - `usb::NusbTransport::open(&DongleInfo)` : `detach_and_claim_interface(0)`, EP 0x04/0x84/0x85 ; 4 transferts IN en vol par EP, buffers réutilisés ; buffer OUT réutilisé (agrandi si besoin). **Non testé sur matériel** (open = étape 02).
-    - `usb::list_dongles()` : énumération nusb sans ouverture (sans root), driver noyau via sysfs (`interface_driver`).
-  - `xdongled` : CLI `lexopt` (`--probe`, `--firmware`, `-v`, `-h`, `-V`), logs `env_logger` (stderr, `RUST_LOG`). Sans option : erreur « pas encore implémenté ».
-  - `--probe` validé sur le dongle réel (sans root) : dongle 02e6 port 1-6, `mt76x2u` lié (et toujours lié après), firmware OK avec `--firmware`, USB = permission refusée (attendu), uinput OK.
-- Tests : 26 (core 20, xdongled 6).
+- Étape 01 : outillage, `fetch-firmware.sh`, `model`, `firmware`, `usb` (trait + mock + nusb), `xdongled --probe`. Détails : historique git.
+- Étape 02 :
+  - `xdongle-core::mt76` :
+    - `regs` : registres, champs, commandes MCU/ms, table `INIT_REGISTERS` (65 écritures xone).
+    - `message` : `MessageBuf` (buffer réutilisé, info + padding + trailer), `command_info`, `wlan_info`, `RxInfo` (décodage info RX ; à réutiliser étape 03), constantes `port`/`event`.
+    - `Mt76<T: UsbTransport>` : `read_reg`/`write_reg` (`addr | regs::CFG` → requêtes CFG), `poll` (50 × 10 ms), `read_efuse` (≤ 16 o).
+    - `mcu` : commandes (fun_set, power, load_cr, burst_write, ms_command, LED, switch_channel, calibrate, WoW). Attente réponse synchrone sur EP `0x85` si `wait_resp` (init) ; réponse manquante → `wait_resp=false` + `missed_response()=true`.
+    - `boot` : `load_firmware` → `FirmwareStart::{Running, Disconnected}` ; firmware présent → reset IVB `0x01` + ré-upload (xow). Toute erreur USB après load IVB = `Disconnected`. `wait_firmware_started`. `bring_up(open, fw)` : ouvre → firmware → rouvre si `Disconnected` (`open(true)`) → `init_radio`.
+    - `radio` : `init_radio` (ordre xone), `set_pairing(bool)` (beacon + RX filter + timer, prêt pour étape 03), `beacon()`, `Txwi`, `channel_power`, `shutdown` (LED off + radio off), `MacFmt`, `address()`, `channel()`.
+    - `testing` (cfg test) : `FakeChip` = faux chip réactif sur `MockTransport` (registres, efuse, DMA, IVB, réponses MCU, déconnexion simulée).
+  - `MockTransport` : handlers `set_control_in_handler` (peut renvoyer une erreur), `set_control_out_handler`, `set_bulk_out_handler` (réponse EP event).
+  - `xdongled` sans option = service (`service.rs`) : dongle → firmware → `bring_up` (ré-énumération : même bus/ports, nouvelle adresse, 5 s max, +200 ms) → LED clignote 3 s puis off → attente SIGINT/SIGTERM (`signal-hook` 0.4) → `shutdown`. Erreurs avec indice (`explain`).
+  - `scripts/mt76x2u-guard.sh install|remove|status` (+ `--dir`, `--sysfs`, `--no-unload`) : alias modprobe `xdongle_blacklist` pour 02e6/02fe ; si `mt76x2u` ne sert que le dongle → `modprobe -r`, sinon unbind de l'interface du dongle. Testé sur faux sysfs + `status` réel.
+  - Essai sans root sur la machine : dongle trouvé, firmware système trouvé (installé par l'utilisateur), arrêt propre sur « permission denied ». **Rien n'a été envoyé au dongle par l'agent.**
+- Tests : 60 (core 53, xdongled 7).
 
-## Décisions (étape 01)
-- Firmware : par défaut **seulement le dongle branché** ; `--pid` pour forcer.
-- Licence acceptée par l'utilisateur (2026-12-10) pour le test de l'agent ; le script la redemande à chaque installation.
-- `bulk_in` copie le buffer nusb vers le buffer appelant (copie ≤ 33 Kio, pas d'allocation). Taille min. buffer appelant : `BulkIn::transfer_len()` (Wlan `0x8400`, Event `0x800` = `0x654` arrondi à 512).
-- Control transfers nusb allouent un `Vec` (API) → acceptable : init et changements d'état uniquement, jamais par entrée.
-- Timeout `bulk_in` → `UsbError::Timeout` (non fatal) ; `TransferError::Cancelled` mappé en `Timeout`.
-- Accès USB testé dans `--probe` en ouvrant le nœud `/dev/bus/usb/...` (pas de claim → driver noyau intact).
+## Décisions (étape 02, formulaire 2026-12-10)
+- Repli `mt76x2u` : script optionnel prêt dès maintenant, utilisé seulement si la validation échoue.
+- `sudo xdongled` reste actif jusqu'à Ctrl+C (comportement final du service).
+- LED après init : clignote 3 s puis s'éteint (signal « prêt »). Sens futur : clignote = appairage, fixe = manette.
+- Agent : firmware présent → **toujours** reset + ré-upload (xow), jamais le restart seul de xone (firmware MediaTek possible).
+- Chunks firmware au format xone (`TYPE=cmd`, `CMD=0`, `LEN` paddé).
+- Quartz : résultat borné à `0..0x7f` (xone laisse déborder un offset négatif dans d'autres bits).
+- Puissance canal : `saturating_add/sub`, pas de plafond `0x2f` (comme xone).
 
 ## Pièges
-- **`mt76x2u` capture le dongle** (noyau 7.0) : interface `wlx…`, firmware MediaTek générique chargé. Reset xone insuffisant → tester méthode xow (reset IVB `0x01` + ré-upload) à l'étape 02.
-- Après load IVB le chip se **déconnecte brièvement de l'USB** : attendre 500 ms ; avec nusb le handle peut devenir invalide (`UsbError::Disconnected`) → prévoir ré-énumération (`list_dongles`) + réouverture.
-- `NusbTransport::bulk_in` sur `Disconnected` : ne re-soumet pas, `started=false`. Les transferts encore en vol ne sont pas récupérés → recréer le transport après déconnexion.
-- `Endpoint::transfer_blocking` (bulk OUT) panique si un transfert est déjà en attente : garanti par le mutex OUT (ne pas soumettre ailleurs).
-- `nusb::Buffer::extend_from_slice` panique si capacité insuffisante : vérifié avant (réallocation).
-- SRAM clés WCID non initialisée → effacer à l'init. RF patch (`0x0130` bit 19) obligatoire. MCU sans contrôle de flux : attendre chaque réponse pendant l'init.
-- Rumble ≥ 10 ms entre paquets. `evdev::process_ff_upload` panique si mauvais code.
-- Droits : `/dev/bus/usb/001/xxx` = `root:root 664` → sudo requis jusqu'à l'étape 06. `/dev/uinput` OK (ACL).
-- Agent : `export PATH=$HOME/.cargo/bin:$PATH`. `cabextract`/`bsdtar` absents sur la machine de dev, `7z` présent (repli utilisé). Pas de `shellcheck`.
-- Cargo 1.100 : avertissement `unused_dependencies` → n'ajouter une dépendance qu'au lot qui l'utilise.
+- **Non vérifié sur matériel** : déconnexion USB après load IVB (ré-énumération réelle ou simple reset ?), rebind `mt76x2u` pendant ce temps, reset IVB `0x01` sur firmware MediaTek. Les logs `-v` de la validation trancheront.
+- Si `mt76x2u` se re-lie après ré-énumération : `open(reconnect)` le détache et log un warning. Mais il a pu recharger son firmware → l'init n'obtient plus de réponses MCU → warning `did not answer every command` → repli `mt76x2u-guard.sh install`.
+- Après arrêt de `xdongled`, `mt76x2u` peut reprendre le dongle (`wlx…` revient) : attendu.
+- Signaux : SIGINT pendant l'init n'interrompt pas l'init (quelques secondes) ; arrêt propre juste après.
+- `Mt76` : `sleep` injectable (`set_sleep`, doc(hidden)) ; tests sans délai réel.
+- EP `0x85` : pendant l'init, messages non-réponse (bouton…) **jetés**. Étape 03 : thread lecteur dédié ; ne pas lire EP `0x85` depuis deux threads (contrat `UsbTransport`).
+- Hérités étape 01 : `bulk_in` copie le buffer nusb ; control transfers nusb allouent (init seulement) ; `transfer_blocking` OUT protégé par mutex ; SRAM clés effacée à l'init (fait) ; rumble ≥ 10 ms ; `evdev::process_ff_upload` panique si mauvais code.
+- Droits : `/dev/bus/usb/...` root → `sudo` jusqu'à l'étape 06. `/dev/uinput` OK.
+- Agent : `export PATH=$HOME/.cargo/bin:$PATH`. `7z` présent (pas `cabextract`/`bsdtar`). Pas de `shellcheck`.
+- Clippy 1.100 : `chunks_exact(N)` constant → `as_chunks::<N>()` ; `panic!` interdit même en test (lint `panic` warn + `-D warnings`).
+- Cargo 1.100 : n'ajouter une dépendance qu'au lot qui l'utilise.
 
-## En suspens pour l'étape 02
-- Firmware système pas encore installé par l'utilisateur (checklist étape 01) ; sinon utiliser `--firmware`.
-- Couche `mt76` au-dessus de `UsbTransport` : registres (`MULTI_READ/WRITE`, `READ/WRITE_CFG` : `wValue = addr>>16`, `wIndex = addr & 0xffff`), MCU, upload firmware (`Firmware::ilm()/dlm()`).
-- Commande de lancement service : `sudo xdongled` (pour l'instant renvoie une erreur).
-- Tests : séquences attendues comparées à `MockTransport::ops()`.
+## En suspens pour l'étape 03
+- **D'abord** : retour de la checklist matérielle 02 (logs `sudo xdongled -v`). Si échec → analyser avant de coder l'étape 03 ; guard éventuellement intégré à `install.sh` (étape 06).
+- Thread lecteur EP `0x85` (événements : bouton `0x04`, client perdu `0x0e`, trames `0x0c`) + EP `0x84` (WLAN) ; `RxInfo` déjà là.
+- `Mt76` est `&mut self` pour les commandes : prévoir partage (mutex autour de `Mt76`, ou séparer émission/réception).
+- Appairage : `set_pairing(true)` + LED `Blink` existent ; déclencheurs CLI/`SIGUSR1` (préférence utilisateur), bouton secondaire.
+- MAC utilisateur : `62:45:b4:f2:8d:fc` (pas forcée). Canal choisi : voir logs de validation.
 
 ## Notes pour l'étape 03 (retour utilisateur)
 - Bouton du dongle : l'utilisateur l'appuie ~2 s « pour l'allumer » → en réalité appairage (EVT `0x04`). Vérifier : appui court suffit-il ? EVT à l'appui ou après 2 s ?
