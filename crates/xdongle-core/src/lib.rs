@@ -7,6 +7,7 @@ pub mod firmware;
 pub mod model;
 pub mod mt76;
 pub mod usb;
+pub mod wlan;
 
 /// Library version, as declared in `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
