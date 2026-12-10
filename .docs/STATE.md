@@ -1,6 +1,14 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-10, fin du code de l'étape 03 (appairage, association). **Validation matérielle en attente** : essai 3 de l'étape 02 + appairage étape 03, en une seule session (checklist dans `README.md` § « Reprendre là où on en est »). Prochaine : **étape 04** après retour (logs + fichier de capture).
+Dernière mise à jour : 2026-12-10, étape 03 codée, **validation matérielle partielle** (voir « Validation 03 »). Reste : LED (essai 3), appairage manette, capture (checklist `README.md` § « Reprendre là où on en est », à partir du point 3). Prochaine : **étape 04** après retour (logs + fichier de capture).
+
+## Validation 03 — essais du 2026-12-10 (nouvelle machine : Debian 13, noyau 6.12)
+- Machine : **Debian 13 trixie** (pas Ubuntu), `firmware-misc-nonfree` **absent** → pas de `mediatek/mt7662u*.bin`. `mt76x2u` chargé mais son probe échoue (« kernel driver: none bound »).
+- Essai A : `timed out waiting for firmware chunk DMA` au 1er chunk (`FCE_DMA_ADDR` = 0 → chemin « upload à froid », jamais testé avant). Hypothèse : probe raté de `mt76x2u` (`usb_reset_device`, `power_on`, puis `mcu_set_radio_state(false)` envoyé sans firmware) laisse la FCE bloquée. Code noyau lu : `mt76x2/usb.c`, `usb_init.c`, `usb_mcu.c` (v6.12).
+- Conseil donné : `./scripts/mt76x2u-guard.sh install` + rebrancher. **L'utilisateur ne l'a pas fait** (statut à vérifier : `./scripts/mt76x2u-guard.sh status`).
+- Essai B (relance simple, peut-être après rebranchement : inconnu) : ✅ upload à froid OK, `firmware running`, chip `7612`, MAC `62:45:b4:f2:8d:fc`, canal 36 (puissance 42), `dongle ready`, Ctrl+C → `dongle stopped`. Aucun warning « no response » → attente des réponses MCU via le lecteur OK. Lecteurs : 5 messages EP `0x85`, 1305 EP `0x84` en quelques secondes (trames radio ambiantes, toutes jetées sans erreur).
+- Non rapporté : comportement de la LED (essai 3 de l'étape 02). Non fait : `--pair`, manette, capture (fichier vide hormis en-tête).
+- À faire si l'essai A se reproduit : soit guard (`install` puis rebrancher), soit `firmware-misc-nonfree` ; puis ajouter des logs de diagnostic sur timeout DMA (`FCE_DMA_LEN`, `FCE_DMA_ADDR`, CFG `0x80` WLAN_FUN_CTRL, CFG `0x148`) et envisager un reset (DEV_MODE `0x01` ou WLAN reset) avant l'upload à froid. Décider à l'étape 06 si `install.sh` pose le guard sur Debian.
 
 ## Fait
 - Étapes 00-01 : recherche, outillage, firmware, détection. Détails : historique git.
@@ -37,7 +45,7 @@ Dernière mise à jour : 2026-12-10, fin du code de l'étape 03 (appairage, asso
 - Cargo 1.100 : n'ajouter une dépendance qu'au lot qui l'utilise.
 
 ## En suspens pour l'étape 04
-- **D'abord** : retour de la validation (logs `sudo xdongled -v --capture …` + fichier). Si échec : analyser avant de coder.
+- **D'abord** : finir la validation 03 (LED, `--pair`, manette, capture) ; demander à l'utilisateur la LED de l'essai B et si le dongle avait été rebranché. Si échec : analyser avant de coder.
   - Rien après `pairing for 60 s` : manette sur un autre canal malgré la rotation ? bouton d'appairage de la manette tenu jusqu'au clignotement rapide ? Logs `-vv` (trames `Other`).
   - `connected` puis `never started talking` : données filtrées (vérifier `addr2`/WCID dans `-vv`) ou chiffrement exigé (log `asks for encryption`) → étape 12 avancée.
 - Brancher le parseur GIP sur `Rx::Data { wcid, payload }` (`xdongled::readers`) ; état GIP par client (buffer chunks préalloué) ; nettoyage à la dissociation (événement `Disassociate` → étape 04 doit aussi notifier la couche GIP).

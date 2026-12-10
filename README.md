@@ -96,7 +96,7 @@ Si la règle de repli `mt76x2u` a été installée (voir Dépannage) :
 - **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
 
 ## Reprendre le développement sur une nouvelle machine
-Testé sur Ubuntu 26.04. Devrait fonctionner sur toute distribution basée sur Debian.
+Testé sur Ubuntu 26.04 et Debian 13. Devrait fonctionner sur toute distribution basée sur Debian.
 Tout ce qui compte est dans le dépôt GitHub (code + `.docs/`). Ce qui **n'est pas** dans le dépôt et doit être refait sur chaque machine : outils (Rust…), connexion GitHub, firmware Microsoft, règle de repli `mt76x2u` éventuelle.
 
 ### 1. Connexion à GitHub (avant de cloner)
@@ -154,7 +154,7 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-10 : étape 03 codée ; validation matérielle à faire** (elle inclut l'« essai 3 » de l'étape 02, jamais fait). Il faut le dongle **et** une manette Xbox One.
+**État au 2026-12-10 : étape 03 codée ; validation matérielle en cours.** Sur ce PC (Debian 13), l'initialisation du dongle a marché (`dongle ready`, puis `dongle stopped`). Reste à noter le comportement de la LED et à tester l'appairage d'une manette Xbox One (points 2 à 8). Si `timed out waiting for firmware chunk DMA` apparaît : débrancher/rebrancher le dongle et relancer ; si ça persiste, `./scripts/mt76x2u-guard.sh install`, rebrancher, relancer.
 
 1. Débrancher/rebrancher le dongle (pour partir d'un état propre).
 2. Terminal 1 :
