@@ -1,0 +1,5 @@
+/target/
+# Microsoft firmware must never be committed.
+/firmware/
+*.bin
+*.cab

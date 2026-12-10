@@ -1,0 +1,14 @@
+[package]
+name = "xdongled"
+description = "Xdongle service: drives the Xbox One wireless dongle and exposes controllers via uinput"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+xdongle-core = { path = "../xdongle-core" }
+
+[lints]
+workspace = true

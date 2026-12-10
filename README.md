@@ -1,0 +1,58 @@
+# Xdongle
+
+Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
+La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
+
+> 🚧 **En développement** : pas encore utilisable. Voir `.docs/ROADMAP.md` pour l'avancement.
+
+## Fonctionnalités prévues
+- Reconnaissance du dongle et appairage des manettes.
+- Jusqu'à 8 manettes simultanées.
+- Vibrations.
+- Manettes Xbox One, Series X|S, Elite.
+- Démarrage automatique au branchement du dongle (udev + systemd).
+
+## Installation
+*À venir (étape 06 : scripts, étape 11 : paquet `.deb`).*
+
+Le firmware du dongle appartient à Microsoft : il n'est **pas** fourni dans ce dépôt. Le script d'installation le téléchargera depuis la source officielle.
+
+## Désinstallation
+*À venir.*
+
+## Dépannage
+*À venir.*
+
+## Reprendre le développement sur une nouvelle machine
+Testé sur Ubuntu 26.04. Devrait fonctionner sur toute distribution basée sur Debian.
+
+1. Installer git et cloner le dépôt :
+   ```bash
+   sudo apt install -y git
+   git clone git@github.com:AdamRse/xdongle.git
+   cd xdongle
+   ```
+2. Lancer le script de préparation (demande le mot de passe sudo) :
+   ```bash
+   ./scripts/setup-dev.sh
+   ```
+   Il installe : outils de compilation, `libusb`, `gh` (GitHub en ligne de commande), `evtest`, et Rust dans la version exacte fixée par `rust-toolchain.toml`. Il compile et teste le projet pour vérifier.
+3. Ouvrir un nouveau terminal (pour que Rust soit dans le `PATH`), puis se connecter à GitHub :
+   ```bash
+   gh auth login
+   ```
+4. Vérifier que tout est prêt :
+   ```bash
+   cargo test --workspace
+   ```
+   Résultat attendu : `test result: ok`.
+5. Reprendre le travail avec l'agent : lui dire « Tu peux faire l'étape XX » (l'étape suivante est indiquée dans `.docs/STATE.md` et `.docs/ROADMAP.md`).
+
+## Structure du dépôt
+- `crates/xdongle-core/` : bibliothèque (protocole, logique), réutilisable dans d'autres logiciels.
+- `crates/xdongled/` : le service.
+- `scripts/` : scripts de développement et d'installation.
+- `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état).
+
+## Licence
+GPL-2.0-or-later (voir `LICENSE`). S'inspire des projets [xow](https://github.com/medusalix/xow) et [xone](https://github.com/medusalix/xone).
