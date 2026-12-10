@@ -19,16 +19,40 @@ La manette apparaît comme une manette standard, utilisable par les jeux (Steam,
 Pour connaître ton modèle : `lsusb | grep 045e`.
 
 ## Installation
-*À venir (étape 06 : scripts, étape 11 : paquet `.deb`).*
+*Installation complète à venir (étape 06 : scripts, étape 11 : paquet `.deb`).*
 
-Le firmware du dongle appartient à Microsoft : il n'est **pas** fourni dans ce dépôt. Le script d'installation le téléchargera depuis la source officielle.
+### Firmware du dongle
+Le firmware du dongle appartient à Microsoft : il n'est **pas** fourni dans ce dépôt. Un script le télécharge depuis la source officielle (Windows Update) et vérifie son empreinte :
+
+```bash
+sudo apt install -y cabextract curl
+./scripts/fetch-firmware.sh
+```
+
+- Le dongle doit être branché (le script détecte son modèle). Sinon : `--pid 02e6` (ou `02fe`, `02f9`, `091e`).
+- Le script affiche les conditions d'utilisation Microsoft et demande ton accord (`--accept-license` pour ne pas être interrogé).
+- Le mot de passe sudo est demandé uniquement pour copier le fichier dans `/usr/local/lib/firmware/xdongle/`.
+
+### Vérifier l'installation
+```bash
+cargo build --release
+./target/release/xdongled --probe
+```
+Affiche : dongle détecté, pilote noyau en place, firmware trouvé, droits d'accès. Ne modifie rien.
 
 ## Désinstallation
-*À venir.*
+*Désinstallation complète à venir.* Pour retirer le firmware :
+```bash
+sudo rm -r /usr/local/lib/firmware/xdongle
+```
 
 ## Dépannage
 *Section complétée au fil des étapes.*
 
+- **`xdongled --probe` : « Firmware: not found »** : lancer `./scripts/fetch-firmware.sh`.
+- **`--probe` : « permission denied » sur `/dev/bus/usb/…`** : normal pour l'instant, le dongle n'est accessible qu'en root. Une règle udev (étape 06) corrigera ça.
+- **`fetch-firmware.sh` : « no cab extractor found »** : `sudo apt install cabextract`.
+- **`fetch-firmware.sh` : « checksum mismatch »** : fichier corrompu ou modifié côté Microsoft. Relancer ; si ça persiste, ouvrir un ticket.
 - **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
 
 ## Reprendre le développement sur une nouvelle machine
