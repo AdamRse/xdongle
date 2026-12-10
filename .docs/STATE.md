@@ -18,7 +18,7 @@ Dernière mise à jour : fin de l'étape 02 (init MT76), **validation matériell
   - `xdongled` sans option = service (`service.rs`) : dongle → firmware → `bring_up` (ré-énumération : même bus/ports, nouvelle adresse, 5 s max, +200 ms) → LED clignote 3 s puis off → attente SIGINT/SIGTERM (`signal-hook` 0.4) → `shutdown`. Erreurs avec indice (`explain`).
   - `scripts/mt76x2u-guard.sh install|remove|status` (+ `--dir`, `--sysfs`, `--no-unload`) : alias modprobe `xdongle_blacklist` pour 02e6/02fe ; si `mt76x2u` ne sert que le dongle → `modprobe -r`, sinon unbind de l'interface du dongle. Testé sur faux sysfs + `status` réel.
   - Essai sans root sur la machine : dongle trouvé, firmware système trouvé (installé par l'utilisateur), arrêt propre sur « permission denied ». **Rien n'a été envoyé au dongle par l'agent.**
-- Tests : 60 (core 53, xdongled 7).
+- Tests : 61 (core 54, xdongled 7).
 
 ## Décisions (étape 02, formulaire 2026-12-10)
 - Repli `mt76x2u` : script optionnel prêt dès maintenant, utilisé seulement si la validation échoue.
@@ -28,6 +28,12 @@ Dernière mise à jour : fin de l'étape 02 (init MT76), **validation matériell
 - Chunks firmware au format xone (`TYPE=cmd`, `CMD=0`, `LEN` paddé).
 - Quartz : résultat borné à `0..0x7f` (xone laisse déborder un offset négatif dans d'autres bits).
 - Puissance canal : `saturating_add/sub`, pas de plafond `0x2f` (comme xone).
+
+## Validation matérielle 02 — essai 1 (2026-12-10)
+- `sudo xdongled -v` : claim OK (`mt76x2u` détaché), firmware présent détecté, reset IVB OK (poll bit 31 immédiat), écriture CFG `USB_U3DMA_CFG` OK, **1re écriture MULTI (`FCE_PSE_CTRL`) : timeout 1 s** → échec.
+- Cause probable : pas de délai après reset IVB. mt76x2u mainline attend 5-10 ms (`usb_mcu.c`). Correctif : `FIRMWARE_RESET_DELAY` 20 ms. Essai 2 en attente.
+- Si l'essai 2 échoue pareil : pistes = séquence `mt76x2u_power_on` (CFG `0x148` MTCMOS, `0x80` WLAN_EN, mainline `usb_init.c`), USB reset (`nusb::Device::reset`, comme xow), sinon repli guard.
+- `-v` filtre désormais sur Xdongle (nusb seulement avec `-vv`).
 
 ## Pièges
 - **Non vérifié sur matériel** : déconnexion USB après load IVB (ré-énumération réelle ou simple reset ?), rebind `mt76x2u` pendant ce temps, reset IVB `0x01` sur firmware MediaTek. Les logs `-v` de la validation trancheront.

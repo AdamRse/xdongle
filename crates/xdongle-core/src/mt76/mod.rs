@@ -21,7 +21,7 @@ pub mod regs;
 #[allow(dead_code)] // helpers shared by several test modules
 mod testing;
 
-pub use boot::{FIRMWARE_START_DELAY, FirmwareStart, bring_up};
+pub use boot::{FIRMWARE_RESET_DELAY, FIRMWARE_START_DELAY, FirmwareStart, bring_up};
 pub use mcu::{Bandwidth, Channel, LedMode, RESPONSE_TIMEOUT};
 
 use message::MessageBuf;
