@@ -2,6 +2,7 @@
 
 mod cli;
 mod probe;
+mod service;
 
 use std::process::ExitCode;
 
@@ -45,9 +46,12 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::Run => {
-            log::error!("the service is not implemented yet; use --probe");
-            ExitCode::FAILURE
-        }
+        Command::Run => match service::run(args.firmware.as_deref()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                log::error!("{e:#}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }

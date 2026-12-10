@@ -28,8 +28,8 @@
 - Décision utilisateur : **pas de blacklist globale de `mt76x2u`**.
 - Stratégie :
   1. Démarrage : `detach_and_claim_interface` (nusb) → retire `mt76x2u` pour ce seul dongle.
-  2. Firmware déjà chargé (registre `FCE_DMA_ADDR` ≠ 0) → reset firmware puis upload du firmware Microsoft (à valider étape 02 : le firmware MediaTek générique reste peut-être résident).
-  3. Si (2) échoue sur matériel : alias modprobe ciblé (méthode xow) installé par `install.sh` (étape 06) → empêche le chargement auto de `mt76x2u` pour ces seuls IDs, autres clés MT7612U non affectées. À proposer à l'utilisateur avant.
+  2. Firmware déjà chargé (registre `FCE_DMA_ADDR` ≠ 0) → reset IVB + ré-upload du firmware Microsoft (méthode xow, codé étape 02, validation matérielle en attente).
+  3. Repli si (2) échoue sur matériel : `scripts/mt76x2u-guard.sh install` (étape 02, optionnel, réversible) → alias modprobe ciblé (méthode xow) pour 02e6/02fe seulement, autres clés MT7612U non affectées. Intégration à `install.sh` (étape 06) selon résultat de la validation.
 
 ## Architecture
 - 100 % espace utilisateur : usbfs via `nusb` (dongle) + uinput (manettes virtuelles). Aucun module kernel.

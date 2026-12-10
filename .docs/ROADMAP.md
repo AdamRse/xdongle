@@ -20,14 +20,15 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Validation : `xdongled --probe` sur le dongle réel. ✅ (sans root ; accès USB refusé attendu → udev étape 06)
 - Fait en plus : `fetch-firmware.sh --dest` (tests), `list_dongles` sans ouverture.
 
-## 02 — Initialisation du dongle (MT76) 🔲
-- Couche `mt76` sur `UsbTransport` (étape 01) : registres (control transfers, CFG), efuse, messages MCU (info/padding/trailer), séquences + attente réponse EP `0x85` (PROTOCOL §1).
-- Upload firmware + gestion « firmware déjà chargé » (PROTOCOL §2). **Point critique** : après `mt76x2u`, tester reset + ré-upload (méthode xow). Échec → proposer l'alias modprobe ciblé à l'utilisateur.
-- Init radio complète (PROTOCOL §3) : registres, effacement clés, quartz, MAC, idle time, calibrations, canaux, WoW off, beacon.
-- LED, arrêt propre (LED off, radio off).
-- Tests : séquences USB attendues comparées au mock (ordre + contenu).
-- Après load IVB : gérer `UsbError::Disconnected` → ré-énumérer et rouvrir le transport.
-- Validation : `sudo xdongled` (droits udev à l'étape 06) → logs d'init sans erreur, interface `wlx…` disparue.
+## 02 — Initialisation du dongle (MT76) 🔄 (code fait, validation matérielle en attente)
+- Couche `mt76` sur `UsbTransport` : registres (MULTI/CFG), efuse, messages MCU (info/padding/trailer), attente des réponses EP `0x85` (séquence 1..15). ✅
+- Upload firmware ; firmware déjà présent → reset IVB + ré-upload (méthode xow). ✅ code / ⏳ matériel
+- Init radio complète (PROTOCOL §3), LED, arrêt propre. ✅ code / ⏳ matériel
+- Déconnexion après load IVB → ré-énumération (même port) + réouverture (`mt76::bring_up`). ✅ code / ⏳ matériel
+- `xdongled` sans option = service : init, LED clignote 3 s puis éteinte, attente Ctrl+C/SIGTERM, arrêt propre. ✅
+- Repli prêt : `scripts/mt76x2u-guard.sh install|remove|status` (alias modprobe ciblé 02e6/02fe, méthode xow). ✅
+- Tests : séquences USB comparées à un faux chip (`mt76::testing::FakeChip`). ✅
+- **Validation** : `sudo xdongled -v` → `dongle ready`, LED clignote 3 s, `wlx…` disparue ; Ctrl+C → `dongle stopped`. ⏳ utilisateur
 
 ## 03 — Appairage et association Wi-Fi 🔲
 - Threads de lecture EP `0x84`/`0x85`, buffers préalloués, plusieurs transferts en vol.
@@ -35,6 +36,8 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Appairage : **par commande en priorité** (CLI / `SIGUSR1`, préférence utilisateur), bouton du dongle en secondaire ; timeout 60 s ; réponse PAIR_REQ. Rotation de canal pendant l'appairage : à évaluer.
 - Table de clients (16 WCID ; 8 manettes exposées max), association, retrait (disassoc, EVT client perdu), garde-fou 30 s sans GIP.
 - Envoi `PACKET_TX` vers un client.
+- Selon le résultat de la validation 02 : si `mt76x2u` reprend le dongle → règle `mt76x2u-guard.sh` à intégrer à `install.sh` (étape 06).
+- Lecture EP `0x85` après l'init : passer de l'attente synchrone (init) à un thread lecteur dédié ; réutiliser `message::RxInfo`.
 - Validation : la manette s'appaire, sa LED reste fixe.
 
 ## 04 — Protocole GIP 🔲

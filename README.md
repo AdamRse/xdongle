@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : pas encore utilisable. Voir `.docs/ROADMAP.md` pour l'avancement.
+> 🚧 **En développement** : pas encore utilisable avec une manette. Le dongle s'initialise (étape 02) ; l'appairage arrive à l'étape 03. Voir `.docs/ROADMAP.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -40,10 +40,24 @@ cargo build --release
 ```
 Affiche : dongle détecté, pilote noyau en place, firmware trouvé, droits d'accès. Ne modifie rien.
 
+### Lancer le service (pour l'instant à la main)
+```bash
+sudo ./target/release/xdongled        # ajouter -v pour plus de détails
+```
+- Récupère le dongle (le pilote Wi-Fi du noyau `mt76x2u` est détaché de **ce seul** dongle), charge le firmware Microsoft, initialise la radio.
+- Quand c'est prêt, la LED du dongle **clignote 3 s puis s'éteint**, et le message `dongle ready` s'affiche.
+- `Ctrl+C` arrête proprement (LED et radio éteintes).
+- `sudo` est nécessaire jusqu'à l'étape 06 (règle udev).
+- Option `--firmware <fichier>` pour utiliser un autre fichier firmware.
+
 ## Désinstallation
 *Désinstallation complète à venir.* Pour retirer le firmware :
 ```bash
 sudo rm -r /usr/local/lib/firmware/xdongle
+```
+Si la règle de repli `mt76x2u` a été installée (voir Dépannage) :
+```bash
+./scripts/mt76x2u-guard.sh remove
 ```
 
 ## Dépannage
@@ -53,6 +67,13 @@ sudo rm -r /usr/local/lib/firmware/xdongle
 - **`--probe` : « permission denied » sur `/dev/bus/usb/…`** : normal pour l'instant, le dongle n'est accessible qu'en root. Une règle udev (étape 06) corrigera ça.
 - **`fetch-firmware.sh` : « no cab extractor found »** : `sudo apt install cabextract`.
 - **`fetch-firmware.sh` : « checksum mismatch »** : fichier corrompu ou modifié côté Microsoft. Relancer ; si ça persiste, ouvrir un ticket.
+- **`xdongled` : « permission denied on the dongle device node »** : lancer avec `sudo`.
+- **`xdongled` : « timed out waiting for … » ou « did not answer every command »** : débrancher/rebrancher le dongle et relancer. Si ça persiste, le pilote Wi-Fi du noyau reprend sans doute le dongle pendant son redémarrage. Installer la règle de repli (ne vise **que** les dongles Xbox `02e6`/`02fe`, tes autres clés Wi-Fi ne sont pas touchées) :
+  ```bash
+  ./scripts/mt76x2u-guard.sh install   # demande sudo
+  ```
+  puis débrancher/rebrancher le dongle et relancer `sudo xdongled`. État : `./scripts/mt76x2u-guard.sh status`. Retour en arrière : `./scripts/mt76x2u-guard.sh remove`.
+- **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal, le pilote Wi-Fi du noyau reprend le dongle (sauf si la règle de repli est installée).
 - **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
 
 ## Reprendre le développement sur une nouvelle machine
@@ -83,7 +104,7 @@ Testé sur Ubuntu 26.04. Devrait fonctionner sur toute distribution basée sur D
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (protocole, logique), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : scripts de développement et d'installation.
+- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`).
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état).
 
 ## Licence
