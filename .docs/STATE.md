@@ -18,7 +18,7 @@ Dernière mise à jour : fin de l'étape 02 (init MT76), **validation matériell
   - `xdongled` sans option = service (`service.rs`) : dongle → firmware → `bring_up` (ré-énumération : même bus/ports, nouvelle adresse, 5 s max, +200 ms) → LED clignote 3 s puis off → attente SIGINT/SIGTERM (`signal-hook` 0.4) → `shutdown`. Erreurs avec indice (`explain`).
   - `scripts/mt76x2u-guard.sh install|remove|status` (+ `--dir`, `--sysfs`, `--no-unload`) : alias modprobe `xdongle_blacklist` pour 02e6/02fe ; si `mt76x2u` ne sert que le dongle → `modprobe -r`, sinon unbind de l'interface du dongle. Testé sur faux sysfs + `status` réel.
   - Essai sans root sur la machine : dongle trouvé, firmware système trouvé (installé par l'utilisateur), arrêt propre sur « permission denied ». **Rien n'a été envoyé au dongle par l'agent.**
-- Tests : 61 (core 54, xdongled 7).
+- Tests : 63 (core 54, xdongled 9).
 
 ## Décisions (étape 02, formulaire 2026-12-10)
 - Repli `mt76x2u` : script optionnel prêt dès maintenant, utilisé seulement si la validation échoue.
@@ -35,6 +35,14 @@ Dernière mise à jour : fin de l'étape 02 (init MT76), **validation matériell
 - Si l'essai 2 échoue pareil : pistes = séquence `mt76x2u_power_on` (CFG `0x148` MTCMOS, `0x80` WLAN_EN, mainline `usb_init.c`), USB reset (`nusb::Device::reset`, comme xow), sinon repli guard.
 - `-v` filtre désormais sur Xdongle (nusb seulement avec `-vv`).
 
+## Validation matérielle 02 — essai 2 (2026-12-10)
+- ✅ Reset + ré-upload sur firmware MediaTek OK **sans déconnexion USB** (pas de ré-énumération observée), `firmware running`, chip id `7612`, MAC efuse `62:45:b4:f2:8d:fc`, canal 36 choisi (puissance 42), `dongle ready`. Aucune réponse MCU manquée.
+- ✅ Interface Wi-Fi du dongle disparue. (`altname wlxf828…` = carte interne `wlp2s0`, ath10k PCI, pas le dongle.)
+- ❌ LED : reste en clignotement après `Off`, après Ctrl+C (`dongle stopped`) et après fin du processus.
+- Cause probable : plus personne ne lit EP `0x85`/`0x84` après l'init → files du chip pleines (trames `0x0c` reçues) → MCU bloqué, commandes LED off / radio off jamais exécutées. xone garde des URB IN en permanence.
+- Correctif : `xdongled::drain::Drain` = 1 thread lecteur par EP IN (jette les messages, buffer unique) démarré après `bring_up`, arrêté après `shutdown` + 200 ms. Essai 3 en attente.
+- Après l'essai 2 : aucun driver lié au dongle, pas de ré-énumération → dongle figé en clignotement jusqu'à débranchement.
+
 ## Pièges
 - **Non vérifié sur matériel** : déconnexion USB après load IVB (ré-énumération réelle ou simple reset ?), rebind `mt76x2u` pendant ce temps, reset IVB `0x01` sur firmware MediaTek. Les logs `-v` de la validation trancheront.
 - Si `mt76x2u` se re-lie après ré-énumération : `open(reconnect)` le détache et log un warning. Mais il a pu recharger son firmware → l'init n'obtient plus de réponses MCU → warning `did not answer every command` → repli `mt76x2u-guard.sh install`.
@@ -50,7 +58,7 @@ Dernière mise à jour : fin de l'étape 02 (init MT76), **validation matériell
 
 ## En suspens pour l'étape 03
 - **D'abord** : retour de la checklist matérielle 02 (logs `sudo xdongled -v`). Si échec → analyser avant de coder l'étape 03 ; guard éventuellement intégré à `install.sh` (étape 06).
-- Thread lecteur EP `0x85` (événements : bouton `0x04`, client perdu `0x0e`, trames `0x0c`) + EP `0x84` (WLAN) ; `RxInfo` déjà là.
+- Lecteurs EP `0x85`/`0x84` existent déjà (`xdongled::drain`, jettent tout) : les transformer en décodeurs (bouton `0x04`, client perdu `0x0e`, trames `0x0c` sur port CPU_RX, WLAN) ; `RxInfo` déjà là. Règle : lire en continu dès la fin de l'init.
 - `Mt76` est `&mut self` pour les commandes : prévoir partage (mutex autour de `Mt76`, ou séparer émission/réception).
 - Appairage : `set_pairing(true)` + LED `Blink` existent ; déclencheurs CLI/`SIGUSR1` (préférence utilisateur), bouton secondaire.
 - MAC utilisateur : `62:45:b4:f2:8d:fc` (pas forcée). Canal choisi : voir logs de validation.

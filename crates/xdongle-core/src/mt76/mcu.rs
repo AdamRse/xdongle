@@ -112,7 +112,7 @@ impl<T: UsbTransport> Mt76<T> {
                     return Ok(true);
                 }
             } else {
-                log::debug!(
+                log::trace!(
                     "dropped message while waiting (port {}, event {:#04x})",
                     info.port,
                     info.evt
