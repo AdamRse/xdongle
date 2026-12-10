@@ -1,8 +1,10 @@
 //! Xdongle service entry point.
 
+mod capture;
 mod cli;
-mod drain;
+mod pair;
 mod probe;
+mod readers;
 mod service;
 
 use std::process::ExitCode;
@@ -49,7 +51,14 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::Run => match service::run(args.firmware.as_deref()) {
+        Command::Pair => match pair::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                log::error!("{e:#}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::Run => match service::run(args.firmware.as_deref(), args.capture.as_deref()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 log::error!("{e:#}");

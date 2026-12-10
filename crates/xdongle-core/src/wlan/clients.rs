@@ -129,14 +129,16 @@ impl ClientTable {
     }
 
     /// Data received from `address` with `wcid`: accept it only if the slot
-    /// holds that client, and mark its traffic as started.
-    pub fn accept_data(&mut self, wcid: u8, address: &MacAddr) -> bool {
+    /// holds that client, and mark its traffic as started. Returns `None`
+    /// if rejected, else whether this is the first data of the client.
+    pub fn accept_data(&mut self, wcid: u8, address: &MacAddr) -> Option<bool> {
         match index(wcid).and_then(|i| self.slots[i].as_mut()) {
             Some(c) if c.address == *address => {
+                let first = !c.gip_started;
                 c.gip_started = true;
-                true
+                Some(first)
             }
-            _ => false,
+            _ => None,
         }
     }
 }
@@ -210,11 +212,12 @@ mod tests {
         let now = Instant::now();
         let mut t = ClientTable::new();
         t.insert(A, now);
-        assert!(!t.accept_data(1, &B));
+        assert_eq!(t.accept_data(1, &B), None);
         assert!(!t.get(1).unwrap().gip_started);
-        assert!(!t.accept_data(2, &A));
-        assert!(!t.accept_data(0, &A));
-        assert!(t.accept_data(1, &A));
+        assert_eq!(t.accept_data(2, &A), None);
+        assert_eq!(t.accept_data(0, &A), None);
+        assert_eq!(t.accept_data(1, &A), Some(true));
         assert!(t.get(1).unwrap().gip_started);
+        assert_eq!(t.accept_data(1, &A), Some(false));
     }
 }

@@ -158,8 +158,11 @@ impl RxHandler {
                 source,
                 payload,
             } => {
-                if !s.clients().accept_data(wcid, &source) {
+                let Some(first) = s.clients().accept_data(wcid, &source) else {
                     return Rx::Done;
+                };
+                if first {
+                    log::info!("controller {} (client {wcid}) is talking", MacFmt(&source));
                 }
                 // Traffic: we are on the right channel, do not scan away.
                 s.touch();
