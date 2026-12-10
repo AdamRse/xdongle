@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 echo "==> System packages (sudo)"
 sudo apt-get update
-sudo apt-get install -y build-essential pkg-config libusb-1.0-0-dev git curl gh evtest joystick
+sudo apt-get install -y build-essential pkg-config git curl cabextract gh evtest joystick
 
 echo "==> Rust (rustup)"
 if ! command -v rustup >/dev/null 2>&1; then

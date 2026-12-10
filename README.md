@@ -44,7 +44,7 @@ Testé sur Ubuntu 26.04. Devrait fonctionner sur toute distribution basée sur D
    ```bash
    ./scripts/setup-dev.sh
    ```
-   Il installe : outils de compilation, `libusb`, `gh` (GitHub en ligne de commande), `evtest`, et Rust dans la version exacte fixée par `rust-toolchain.toml`. Il compile et teste le projet pour vérifier.
+   Il installe : outils de compilation, `cabextract` (extraction du firmware), `gh` (GitHub en ligne de commande), `evtest`, et Rust dans la version exacte fixée par `rust-toolchain.toml`. Il compile et teste le projet pour vérifier.
 3. Ouvrir un nouveau terminal (pour que Rust soit dans le `PATH`), puis se connecter à GitHub :
    ```bash
    gh auth login
