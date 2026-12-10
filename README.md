@@ -12,6 +12,12 @@ La manette apparaît comme une manette standard, utilisable par les jeux (Steam,
 - Manettes Xbox One, Series X|S, Elite.
 - Démarrage automatique au branchement du dongle (udev + systemd).
 
+## Matériel
+- Dongle testé : **Xbox Wireless Adapter for Windows, modèle 2015** (`045e:02e6`, le « gros » modèle).
+- Prévus mais non testés : modèle slim 2017 (`045e:02fe`), adaptateurs intégrés (`045e:02f9`, `045e:091e`).
+
+Pour connaître ton modèle : `lsusb | grep 045e`.
+
 ## Installation
 *À venir (étape 06 : scripts, étape 11 : paquet `.deb`).*
 
@@ -21,7 +27,9 @@ Le firmware du dongle appartient à Microsoft : il n'est **pas** fourni dans ce 
 *À venir.*
 
 ## Dépannage
-*À venir.*
+*Section complétée au fil des étapes.*
+
+- **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
 
 ## Reprendre le développement sur une nouvelle machine
 Testé sur Ubuntu 26.04. Devrait fonctionner sur toute distribution basée sur Debian.

@@ -1,75 +1,80 @@
 # Roadmap
 
 Statuts : `⬜ à faire` · `🔄 en cours` · `✅ fait` · `⏸️ bloqué`
-Ordre strict. Étapes 01+ à affiner à la fin de l'étape 00.
+Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 
-## 00 — Recherche ⬜
-Pas de code applicatif.
-- Identifier le dongle de l'utilisateur (`lsusb | grep 045e`) → compléter `SPECS.md`.
-- Étudier xow (userspace, archivé) : architecture, init MT76, gestion firmware, GIP.
-- Étudier xone (module kernel) : GIP, différences Series X|S / Elite, vibrations.
-- Licences exactes (xow, xone, firmware Microsoft) → conséquences pour Xdongle.
-- Procédure firmware : URL officielle (Windows Update / catalogue), format (cab), extraction, fichier par modèle de dongle, checksum.
-- Rédiger `PROTOCOL.md` : USB (endpoints, transferts), init MT76 (registres, MCU, firmware), Wi-Fi (canaux, beacon, appairage, association), GIP (en-tête, commandes, séquences, rapports d'entrée, rumble).
-- Choisir les crates (libusb : `rusb`… ; uinput : `evdev`/`input-linux`/ioctl direct ; logs ; erreurs) → `SPECS.md`.
-- Affiner les étapes 01+ de cette roadmap.
+## 00 — Recherche ✅
+- Dongle utilisateur : `045e:02e6` ; conflit noyau `mt76x2u` constaté.
+- xow / xone étudiés, licences vérifiées (GPL-2.0-or-later), firmware officiel vérifié (URL + SHA-256).
+- `PROTOCOL.md` rédigé ; crates choisies (`SPECS.md`).
 
 ## 01 — Outillage, firmware, détection du dongle ⬜
-- CI GitHub Actions opérationnelle (fmt, clippy, test).
-- `scripts/fetch-firmware.sh` : téléchargement, vérification checksum, extraction, installation (`/usr/local/lib/firmware/xdongle/` ou à définir).
-- Couche USB dans `xdongle-core` derrière un trait (mockable) : ouverture du dongle par VID/PID, endpoints.
-- `xdongled --probe` : détecte le dongle, affiche modèle et présence du firmware.
+- Retirer `libusb-1.0-0-dev` de la CI, de `setup-dev.sh` et du README (nusb = 100 % Rust) ; ajouter `cabextract`.
+- `scripts/fetch-firmware.sh` (PROTOCOL §2) : table PID → URL/fichier/SHA-256 ; avertissement licence + `--accept-license` ; extraction `cabextract` (repli `7z`/`bsdtar`) ; vérif SHA-256 ; installation `/usr/local/lib/firmware/xdongle/xdongle_<pid>.bin` ; dossier temporaire nettoyé.
+- `xdongle-core` :
+  - modèles de dongle (PID, nom, fichier firmware) ;
+  - parsing + validation de l'en-tête firmware (tests sur en-tête synthétique) ;
+  - trait `UsbTransport` (control in/out vendeur, bulk out, bulk in) + impl mock ;
+  - impl nusb (ouverture par VID/PID, `detach_and_claim_interface`, endpoints `0x04`/`0x84`/`0x85`).
+- `xdongled` : CLI (`lexopt`), logs (`env_logger`), `--probe` : dongle détecté (modèle, bus/port), pilote noyau lié (lecture sysfs), firmware trouvé (chemin + taille valide), droits d'accès USB. **Lecture seule** : pas de détachement.
+- Validation : `xdongled --probe` sur le dongle réel.
 
 ## 02 — Initialisation du dongle (MT76) ⬜
-- Upload du firmware vers le MCU.
-- Init MAC/radio, adresse MAC, sélection du canal.
-- Gestion de la LED du dongle.
-- Tests sur séquences USB simulées.
-- Validation : LED allumée, logs d'init sans erreur.
+- Couche registres (control transfers, CFG), efuse, messages MCU (info/padding/trailer), séquences + attente réponse EP `0x85` (PROTOCOL §1).
+- Upload firmware + gestion « firmware déjà chargé » (PROTOCOL §2). **Point critique** : après `mt76x2u`, tester reset + ré-upload (méthode xow). Échec → proposer l'alias modprobe ciblé à l'utilisateur.
+- Init radio complète (PROTOCOL §3) : registres, effacement clés, quartz, MAC, idle time, calibrations, canaux, WoW off, beacon.
+- LED, arrêt propre (LED off, radio off).
+- Tests : séquences USB attendues comparées au mock (ordre + contenu).
+- Validation : `sudo xdongled` (droits udev à l'étape 06) → logs d'init sans erreur, interface `wlx…` disparue.
 
 ## 03 — Appairage et association Wi-Fi ⬜
-- Mode appairage (bouton du dongle + option CLI).
-- Beacon, réponse aux demandes d'association.
-- Table de clients (8 slots, prévue multi-manettes dès ici).
-- Détection déconnexion / timeout.
+- Threads de lecture EP `0x84`/`0x85`, buffers préalloués, plusieurs transferts en vol.
+- Décodage RX (FCE info, RXWI, 802.11, L2PAD) (PROTOCOL §4).
+- Appairage : bouton du dongle, `SIGUSR1`, timeout 60 s ; réponse PAIR_REQ. Rotation de canal pendant l'appairage : à évaluer.
+- Table de clients (16 WCID ; 8 manettes exposées max), association, retrait (disassoc, EVT client perdu), garde-fou 30 s sans GIP.
+- Envoi `PACKET_TX` vers un client.
 - Validation : la manette s'appaire, sa LED reste fixe.
 
 ## 04 — Protocole GIP ⬜
-- Parsing / sérialisation des trames GIP (zéro allocation, buffers fixes).
-- Handshake : annonce, identification, mise sous tension, keep-alive, extinction.
-- Rapports d'entrée Xbox One (boutons, sticks, gâchettes, bouton Guide).
-- Tests unitaires sur trames capturées.
+- En-tête varint, chunks (buffer préalloué par client), ACK, plusieurs paquets par trame (PROTOCOL §5).
+- Handshake : ANNOUNCE → IDENTIFY → POWER on → LED → rumble stop ; keep-alive/STATUS ; POWER off à l'arrêt.
+- Rapports d'entrée Xbox One, bouton Guide (VIRTUAL_KEY).
+- Pas d'authentification (étape 12).
+- Tests unitaires sur trames simulées (dont trames tirées de xow/xone et captures de l'étape 03).
 
 ## 05 — Manette virtuelle uinput ⬜
-- Création d'un périphérique uinput par manette (mapping type « Xbox One » standard, reconnu par SDL/Steam).
-- Création/suppression à la connexion/déconnexion.
-- Plusieurs manettes simultanées.
-- Validation : `evtest`, test en jeu.
+- `evdev::VirtualDevice` par manette (identité VID/PID réelle, mapping SPECS « Exposition uinput »).
+- Création/suppression à la connexion/déconnexion ; plusieurs manettes simultanées.
+- Validation : `evtest`, test en jeu (Steam/SDL).
 
 ## 06 — Service système ⬜
-- Règles udev (droits sans root, déclenchement au branchement).
-- Unité systemd démarrée à la demande, arrêtée au débranchement.
-- Débranchement/rebranchement, mise en veille/reprise, arrêt propre (signaux).
-- `scripts/install.sh` / `scripts/uninstall.sh`.
+- Règle udev : droits sur le dongle (`uaccess` ou groupe dédié) + `/dev/uinput` ; `SYSTEMD_WANTS` au branchement.
+- Unité systemd à la demande, arrêtée au débranchement ; arrêt propre (signaux) ; hotplug (`nusb::watch_devices`) si besoin.
+- Veille/reprise : à minima ré-init complète à la reprise (WoW xone : optionnel).
+- `scripts/install.sh` / `scripts/uninstall.sh` (+ appel `fetch-firmware.sh`) ; alias modprobe ciblé si décidé à l'étape 02.
 
 ## 07 — Performance ⬜
-- Audit zéro allocation dans la boucle d'entrée (test avec allocateur instrumenté).
+- Audit zéro allocation dans la boucle d'entrée (allocateur instrumenté en test).
 - Mesure latence ajoutée (< 1 ms) et CPU au repos (~0 %).
-- Optimisations éventuelles ; résultats consignés dans `STATE.md`.
+- Optimisations éventuelles ; résultats dans `STATE.md`.
 
 ## 08 — Vibrations ⬜
-- Force feedback uinput (`FF_RUMBLE`) → commandes GIP rumble (moteurs + gâchettes si possible).
-- Validation : test vibration (`fftest`), en jeu.
+- `FF_RUMBLE` uinput → GIP RUMBLE (moteurs + gâchettes), coalescence ≥ 10 ms (PROTOCOL §5).
+- Validation : `fftest`, en jeu.
 
 ## 09 — Manettes Series X|S et Elite ⬜
-- Détection du modèle de manette.
-- Bouton Partage (Series), palettes (Elite).
+- Détection modèle (PID ANNOUNCE + interfaces IDENTIFY).
+- Bouton Partage (`KEY_RECORD`), palettes Elite / Elite 2 selon firmware, paquet `0x4d`.
 - Validation sur manette réelle si disponible.
 
 ## 10 — Autres modèles de dongle ⬜
-- Support des dongles non prioritaires identifiés à l'étape 00 (firmware et init spécifiques).
+- `02fe`, `02f9`, `091e` : firmware déjà dans la table (étape 01) ; vérifier init, tests par retours utilisateurs.
 
 ## 11 — Paquet .deb ⬜
-- Paquet Debian (binaire, udev, systemd, postinst qui récupère le firmware).
+- Paquet Debian (binaire, udev, systemd, postinst qui récupère le firmware après acceptation de la licence).
 - Désinstallation propre (`apt remove/purge`).
 - README mis à jour.
+
+## 12 — Authentification et chiffrement radio (optionnel) ⬜
+- Décision étape 00 : reporté. À avancer si une manette refuse de fonctionner sans.
+- Handshake AUTHENTICATE (xone `auth/` : RSA, ECDH, SHA-256/HMAC) → clé → `set_client_key` (AES-CCMP, WCID KEY/IV/ATTR) ; commande client `0x10` ENABLE_ENCRYPTION ; bit `PROTECTED` en émission.
