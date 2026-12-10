@@ -30,7 +30,7 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 ## 03 — Appairage et association Wi-Fi ⬜
 - Threads de lecture EP `0x84`/`0x85`, buffers préalloués, plusieurs transferts en vol.
 - Décodage RX (FCE info, RXWI, 802.11, L2PAD) (PROTOCOL §4).
-- Appairage : bouton du dongle, `SIGUSR1`, timeout 60 s ; réponse PAIR_REQ. Rotation de canal pendant l'appairage : à évaluer.
+- Appairage : **par commande en priorité** (CLI / `SIGUSR1`, préférence utilisateur), bouton du dongle en secondaire ; timeout 60 s ; réponse PAIR_REQ. Rotation de canal pendant l'appairage : à évaluer.
 - Table de clients (16 WCID ; 8 manettes exposées max), association, retrait (disassoc, EVT client perdu), garde-fou 30 s sans GIP.
 - Envoi `PACKET_TX` vers un client.
 - Validation : la manette s'appaire, sa LED reste fixe.

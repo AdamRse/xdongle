@@ -39,3 +39,7 @@ Dernière mise à jour : fin de l'étape 00 (recherche). Prochaine : **étape 01
 - `fetch-firmware.sh` + `--probe` (détails `ROADMAP.md`).
 - `--probe` doit fonctionner sans root si possible (énumération sysfs/nusb sans ouverture) ; ouverture du dongle = étape 02.
 - Ajouter dépendances : `nusb 0.2`, `thiserror 2`, `log 0.4` (core) ; `anyhow 1`, `env_logger 0.11`, `lexopt 0.3` (xdongled). `evdev`/`signal-hook` plus tard.
+
+## Notes pour l'étape 03 (retour utilisateur)
+- Bouton du dongle : l'utilisateur l'appuie ~2 s « pour l'allumer » → en réalité appairage (EVT `0x04`), pas d'interrupteur radio. Vérifier : appui court suffit-il ? EVT émis à l'appui ou après 2 s ?
+- Préférence utilisateur : **appairage sans bouton** (commande CLI / `SIGUSR1`) = voie principale. Bouton = raccourci secondaire. Si l'appairage logiciel s'avère impossible → repli bouton, le signaler.
