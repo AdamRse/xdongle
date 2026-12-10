@@ -18,6 +18,10 @@ use crate::usb::{UsbError, UsbTransport};
 /// (xone: 500 ms).
 pub const FIRMWARE_START_DELAY: Duration = Duration::from_millis(500);
 
+/// Delay after the firmware reset before touching MAC registers (mainline
+/// mt76x2u: 5-10 ms; doubled for margin).
+pub const FIRMWARE_RESET_DELAY: Duration = Duration::from_millis(20);
+
 /// Outcome of [`Mt76::load_firmware`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FirmwareStart {
@@ -134,15 +138,19 @@ impl<T: UsbTransport> Mt76<T> {
         self.write_reg(addr, value & !(1 << 19))
     }
 
-    /// xow reset: RF patch, reset IVB, wait for `FCE_DMA_ADDR` bit 31.
+    /// xow reset: RF patch, reset IVB, wait for `FCE_DMA_ADDR` bit 31, then
+    /// let the MCU settle: mainline mt76x2u waits 5-10 ms after the same
+    /// vendor reset (`mt76x2u_mcu_load_firmware`, `mt76x2/usb_mcu.c`, ISC).
+    /// Without it the first MAC register write stalls (seen on hardware after
+    /// mt76x2u released the dongle).
     fn reset_firmware(&self) -> Result<()> {
         self.apply_rf_patch()?;
         self.dev_mode(regs::DEV_MODE_RESET_IVB)?;
-        if self.poll(regs::FCE_DMA_ADDR | regs::CFG, 0x8000_0000, 0x8000_0000)? {
-            Ok(())
-        } else {
-            Err(Mt76Error::Timeout("firmware reset"))
+        if !self.poll(regs::FCE_DMA_ADDR | regs::CFG, 0x8000_0000, 0x8000_0000)? {
+            return Err(Mt76Error::Timeout("firmware reset"));
         }
+        self.sleep(FIRMWARE_RESET_DELAY);
+        Ok(())
     }
 
     fn send_firmware(&mut self, fw: &Firmware<'_>) -> Result<()> {
@@ -304,6 +312,55 @@ mod tests {
         // RF patch applied before the reset and before the start.
         assert_eq!(cfg_writes(&ops, 0x0130).len(), 2);
         assert_eq!(cfg_writes(&ops, 0x0234).len(), 3);
+    }
+
+    thread_local! {
+        static SLEEPS: std::cell::RefCell<Vec<Duration>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn record_sleep(d: Duration) {
+        SLEEPS.with(|s| s.borrow_mut().push(d));
+    }
+
+    #[test]
+    fn waits_after_reset_before_mac_writes() {
+        let data = image();
+        let fw = Firmware::parse(&data).unwrap();
+        let chip = FakeChip::new();
+        chip.set_cfg(regs::FCE_DMA_ADDR, 0x01);
+        let mut mt = chip.mt76();
+        mt.set_sleep(record_sleep);
+        SLEEPS.with(|s| s.borrow_mut().clear());
+        mt.load_firmware(&fw).unwrap();
+        let sleeps = SLEEPS.with(|s| s.borrow().clone());
+        assert_eq!(sleeps.first(), Some(&FIRMWARE_RESET_DELAY));
+        // The delay comes before the first MULTI_WRITE (FCE_PSE_CTRL).
+        let ops = chip.mock.ops();
+        let reset = ops
+            .iter()
+            .position(|op| {
+                matches!(
+                    op,
+                    Op::ControlOut {
+                        request: regs::vend::DEV_MODE,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let first_mac = ops
+            .iter()
+            .position(|op| {
+                matches!(
+                    op,
+                    Op::ControlOut {
+                        request: regs::vend::MULTI_WRITE,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert!(reset < first_mac);
     }
 
     #[test]

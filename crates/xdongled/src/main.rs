@@ -9,9 +9,11 @@ use std::process::ExitCode;
 use cli::Command;
 
 fn init_logs(verbose: u8) {
+    // -v raises Xdongle's own logs only; -vv also shows the USB library.
     let default = match verbose {
         0 => "info",
-        1 => "debug",
+        1 => "info,xdongled=debug,xdongle_core=debug",
+        2 => "info,xdongled=trace,xdongle_core=trace,nusb=debug",
         _ => "trace",
     };
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default))
