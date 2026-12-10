@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use crate::usb::{BulkIn, UsbError, UsbTransport};
 
+mod boot;
 mod mcu;
 pub mod message;
 pub mod regs;
@@ -19,6 +20,7 @@ pub mod regs;
 #[allow(dead_code)] // helpers shared by several test modules
 mod testing;
 
+pub use boot::{FIRMWARE_START_DELAY, FirmwareStart};
 pub use mcu::{Bandwidth, Channel, LedMode, RESPONSE_TIMEOUT};
 
 use message::MessageBuf;
@@ -298,7 +300,7 @@ mod tests {
     fn efuse_timeout_and_bad_length() {
         let (m, mt) = mt();
         m.set_control_in_handler(Box::new(|_, _, _| {
-            Some(regs::EFUSE_CTRL_KICK.to_le_bytes().to_vec())
+            Some(Ok(regs::EFUSE_CTRL_KICK.to_le_bytes().to_vec()))
         }));
         let mut b = [0u8; 4];
         assert_eq!(

@@ -38,7 +38,8 @@ pub enum Op {
 
 /// Computes the answer of a control IN request (`request`, `value`, `index`)
 /// when no scripted answer is queued. `None` means "zeros".
-pub type ControlInHandler = Box<dyn FnMut(u8, u16, u16) -> Option<Vec<u8>> + Send>;
+pub type ControlInHandler =
+    Box<dyn FnMut(u8, u16, u16) -> Option<Result<Vec<u8>, UsbError>> + Send>;
 /// Observes control OUT requests (`request`, `value`, `index`, data), e.g. to
 /// emulate registers.
 pub type ControlOutHandler = Box<dyn FnMut(u8, u16, u16, &[u8]) + Send>;
@@ -152,8 +153,7 @@ impl UsbTransport for MockTransport {
             None => s
                 .control_in_handler
                 .as_mut()
-                .and_then(|h| h(request, value, index))
-                .map(Ok),
+                .and_then(|h| h(request, value, index)),
         };
         match scripted {
             None => {
@@ -294,7 +294,7 @@ mod tests {
     fn handlers_answer_when_queue_is_empty() {
         let m = MockTransport::new();
         m.set_control_in_handler(Box::new(|req, _, index| {
-            (req == 0x47 && index == 0x0230).then(|| vec![1, 0, 0, 0])
+            (req == 0x47 && index == 0x0230).then(|| Ok(vec![1, 0, 0, 0]))
         }));
         m.set_bulk_out_handler(Box::new(|data| Some(data.to_vec())));
         let seen = Arc::new(Mutex::new(Vec::new()));

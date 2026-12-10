@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::{Mt76, regs};
+use crate::usb::UsbError;
 use crate::usb::mock::MockTransport;
 
 /// Mutable state of the fake chip.
@@ -23,6 +24,10 @@ pub struct ChipState {
     efuse_block: usize,
     /// Answer MCU commands that carry a sequence number.
     pub mcu_responds: bool,
+    /// Simulate the USB drop that follows the firmware start.
+    pub disconnect_after_ivb: bool,
+    /// The device is gone: control reads fail with `Disconnected`.
+    pub disconnected: bool,
 }
 
 /// Fake chip; `mock` records every operation.
@@ -57,6 +62,8 @@ impl FakeChip {
             efuse: [0; 512],
             efuse_block: 0,
             mcu_responds: true,
+            disconnect_after_ivb: false,
+            disconnected: false,
         }));
 
         let s = Arc::clone(&state);
@@ -87,6 +94,9 @@ impl FakeChip {
                         _ => return,
                     };
                     st.cfg.insert(regs::FCE_DMA_ADDR, fce);
+                    if value == regs::DEV_MODE_LOAD_IVB && st.disconnect_after_ivb {
+                        st.disconnected = true;
+                    }
                 }
                 _ => {}
             }
@@ -95,6 +105,9 @@ impl FakeChip {
         let s = Arc::clone(&state);
         mock.set_control_in_handler(Box::new(move |req, value, index| {
             let st = lock(&s);
+            if st.disconnected {
+                return Some(Err(UsbError::Disconnected));
+            }
             let addr = (u32::from(value) << 16) | u32::from(index);
             let val = match req {
                 regs::vend::READ_CFG if addr == regs::FCE_DMA_LEN => {
@@ -111,7 +124,7 @@ impl FakeChip {
                 regs::vend::MULTI_READ => st.mac.get(&addr).copied().unwrap_or(0),
                 _ => 0,
             };
-            Some(val.to_le_bytes().to_vec())
+            Some(Ok(val.to_le_bytes().to_vec()))
         }));
 
         let s = Arc::clone(&state);
@@ -143,6 +156,11 @@ impl FakeChip {
     /// Enable or disable MCU responses.
     pub fn set_mcu_responds(&self, responds: bool) {
         lock(&self.state).mcu_responds = responds;
+    }
+
+    /// Drop off the bus right after the firmware start.
+    pub fn set_disconnect_after_ivb(&self, enable: bool) {
+        lock(&self.state).disconnect_after_ivb = enable;
     }
 
     /// Set a CFG register.
