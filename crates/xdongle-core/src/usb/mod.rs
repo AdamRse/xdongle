@@ -10,6 +10,9 @@
 use std::time::Duration;
 
 pub mod mock;
+mod nusb_impl;
+
+pub use nusb_impl::{DongleInfo, NusbTransport, interface_driver, list_dongles};
 
 /// Interface number used by the dongle (only one interface).
 pub const INTERFACE: u8 = 0;
