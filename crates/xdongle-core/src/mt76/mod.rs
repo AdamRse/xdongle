@@ -21,7 +21,7 @@ pub mod radio;
 pub mod regs;
 #[cfg(test)]
 #[allow(dead_code)] // helpers shared by several test modules
-mod testing;
+pub(crate) mod testing;
 
 pub use boot::{FIRMWARE_RESET_DELAY, FIRMWARE_START_DELAY, FirmwareStart, bring_up};
 pub use client::MAX_CLIENT_DATA;
@@ -107,6 +107,12 @@ impl<T: UsbTransport> Mt76<T> {
     #[doc(hidden)]
     pub fn set_sleep(&mut self, sleep: fn(Duration)) {
         self.sleep = sleep;
+    }
+
+    /// Set the radio address without the init sequence.
+    #[cfg(test)]
+    pub(crate) fn set_address(&mut self, address: [u8; 6]) {
+        self.address = address;
     }
 
     /// Underlying transport.

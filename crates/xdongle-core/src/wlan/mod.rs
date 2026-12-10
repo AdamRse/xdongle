@@ -4,7 +4,11 @@
 //! Logic follows xone (`transport/dongle.c`, GPL-2.0-or-later,
 //! <https://github.com/dlundqvist/xone>). See `.docs/PROTOCOL.md` §4.
 
+pub mod clients;
+pub mod dongle;
 pub mod rx;
+
+pub use dongle::{Dongle, Event, Rx, RxHandler};
 
 /// 802.11 MAC address.
 pub type MacAddr = [u8; 6];
