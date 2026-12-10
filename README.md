@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : pas encore utilisable avec une manette. Le dongle s'initialise (étape 02) ; l'appairage arrive à l'étape 03. Voir `.docs/ROADMAP.md`.
+> 🚧 **En développement** : pas encore utilisable dans les jeux. Le dongle s'initialise (étape 02) et sait appairer/connecter une manette (étape 03, à valider sur le matériel) ; le dialogue avec la manette (boutons) arrive à l'étape 04. Voir `.docs/ROADMAP.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -50,6 +50,22 @@ sudo ./target/release/xdongled        # ajouter -v pour plus de détails
 - `sudo` est nécessaire jusqu'à l'étape 06 (règle udev).
 - Option `--firmware <fichier>` pour utiliser un autre fichier firmware.
 
+### Appairer une manette
+Le service doit tourner (voir ci-dessus). Dans un **autre** terminal :
+```bash
+sudo ./target/release/xdongled --pair
+```
+- Ou appuyer sur le bouton du dongle.
+- La LED du dongle clignote pendant 60 s maximum : pendant ce temps, maintenir le petit bouton d'appairage de la manette (sur la tranche, à côté du port USB) jusqu'à ce que son logo Xbox clignote **vite**.
+- Une fois appairée : LED du dongle **fixe**, message `controller … connected`. Une manette déjà appairée se reconnecte seule en appuyant sur son bouton Xbox.
+- Tant que l'étape 04 n'est pas faite, la manette ne « parle » pas encore aux jeux et son logo peut continuer à clignoter : c'est normal.
+
+### Enregistrer les échanges avec la manette (développement)
+```bash
+sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt
+```
+Écrit dans le fichier ce que la manette envoie (texte). Sert à écrire les tests des étapes suivantes.
+
 ## Désinstallation
 *Désinstallation complète à venir.* Pour retirer le firmware :
 ```bash
@@ -73,6 +89,9 @@ Si la règle de repli `mt76x2u` a été installée (voir Dépannage) :
   ./scripts/mt76x2u-guard.sh install   # demande sudo
   ```
   puis débrancher/rebrancher le dongle et relancer `sudo xdongled`. État : `./scripts/mt76x2u-guard.sh status`. Retour en arrière : `./scripts/mt76x2u-guard.sh remove`.
+- **`xdongled --pair` : « xdongled is not running »** : lancer d'abord le service (`sudo ./target/release/xdongled`) dans un autre terminal.
+- **`xdongled --pair` : « not allowed to signal the service »** : ajouter `sudo` (le service tourne en root).
+- **Appairage : rien ne se passe** : maintenir le bouton d'appairage de la manette jusqu'au clignotement rapide de son logo, manette près du dongle. Relancer `--pair` (60 s max). Si ça persiste : relancer le service avec `-vv` et transmettre les logs.
 - **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal, le pilote Wi-Fi du noyau reprend le dongle (sauf si la règle de repli est installée).
 - **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
 
@@ -135,25 +154,36 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-10 : étape 02 codée, validation matérielle « essai 3 » à faire** (correctif LED : le service continue de lire le dongle pendant qu'il tourne).
+**État au 2026-12-10 : étape 03 codée ; validation matérielle à faire** (elle inclut l'« essai 3 » de l'étape 02, jamais fait). Il faut le dongle **et** une manette Xbox One.
 
 1. Débrancher/rebrancher le dongle (pour partir d'un état propre).
-2. Lancer :
+2. Terminal 1 :
    ```bash
+   git switch main && git pull
    cargo build --release
-   sudo ./target/release/xdongled -v
+   sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt
    ```
-   Attendu : `firmware running`, puis `dongle ready` ; la LED clignote ~3 s puis **s'éteint** ; l'interface Wi-Fi `wlx…` du dongle disparaît de `ip link`.
-3. `Ctrl+C` → attendu : `dongle stopped`, LED éteinte.
-4. Donner le résultat à l'agent en collant les logs, par exemple :
-   « Validation étape 02 essai 3 : OK / pas OK (décrire la LED), voici les logs : … »
-   - Si tout est OK : l'agent passe l'étape 02 en ✅, puis dire « Tu peux faire l'étape 03 ».
-   - Sinon : l'agent analyse les logs et corrige l'étape 02 avant d'aller plus loin.
+   Attendu : `firmware running`, puis `dongle ready` ; la LED du dongle clignote ~3 s puis **s'éteint** (= essai 3 de l'étape 02 réussi).
+3. Terminal 2 :
+   ```bash
+   sudo ./target/release/xdongled --pair
+   ```
+   Attendu : LED du dongle qui clignote ; terminal 1 : `pairing for 60 s`.
+4. Manette allumée, **maintenir son bouton d'appairage** (petit bouton sur la tranche) jusqu'au clignotement rapide du logo.
+   Attendu (terminal 1, en moins de 60 s) : `controller … paired`, `controller … connected (client 1)`, `… is talking` ; LED du dongle **fixe**.
+   Le logo de la manette peut continuer à clignoter : normal avant l'étape 04.
+5. Attendre ~10 s, puis éteindre la manette (maintenir son bouton Xbox ~6 s). Attendu : `controller … left` (peut prendre plusieurs secondes), LED du dongle éteinte.
+6. Optionnel : appuyer brièvement sur le bouton du dongle → `dongle button pressed`, `pairing for 60 s`.
+7. `Ctrl+C` dans le terminal 1 → attendu : `dongle stopped`, LED éteinte.
+8. Donner le résultat à l'agent : coller les logs du terminal 1 et joindre le fichier, par exemple :
+   « Validation étape 03 : OK / pas OK (décrire LED dongle + manette), logs : … » puis `cat ~/xdongle-capture.txt` (ou son chemin).
+   - Si tout est OK : l'agent passe les étapes 02 et 03 en ✅, puis dire « Tu peux faire l'étape 04 ».
+   - Sinon : l'agent analyse les logs et corrige avant d'aller plus loin.
 
 Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 
 ## Structure du dépôt
-- `crates/xdongle-core/` : bibliothèque (protocole, logique), réutilisable dans d'autres logiciels.
+- `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
 - `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`).
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état).

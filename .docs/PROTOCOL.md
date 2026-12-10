@@ -42,9 +42,10 @@ Tout est little-endian sauf mention. `BIT(n)`, `GENMASK(h,l)` : notation noyau.
 - `info` commande MCU : `LEN[15:0]` (payload paddé) · `SEQ[19:16]` · `CMD[26:20]` · `PORT[29:27]=2` (CPU_TX) · `TYPE[31:30]=1` (cmd).
 - `info` chunk firmware : xone = `TYPE=1` (cmd), `CMD=0`, `SEQ=0`, `LEN` paddé ; xow = `TYPE=0`, `LEN` non paddé. Les deux marchent ; **Xdongle suit xone** (corrigé étape 02).
 - `info` trame WLAN : `LEN` · `BIT(19)` 802.11 · `BIT(24)` WIV · `QSEL[26:25]=2` (EDCA) · `DPORT[29:27]=0` (WLAN) · `TYPE=0`.
-- Séquence (xone) : `SEQ` 1..15 (0 = pas de réponse). `FUN_SET_OP Q_SELECT` : jamais d'attente (choisit où vont les réponses). Réponse manquante → arrêt de l'attente pour la suite (xone). Pendant l'init, attendre la réponse (EP `0x85`, `EVT ≤ 2`, même `SEQ`) avant la commande suivante, timeout 1 s ; sinon le MCU sature et ne répond plus jusqu'au débranchement. Après l'init : envois sans attente (`SEQ=0`).
+- Séquence (xone) : `SEQ` 1..15 (0 = pas de réponse). `FUN_SET_OP Q_SELECT` : jamais d'attente (choisit où vont les réponses). Réponse manquante → arrêt de l'attente pour la suite (xone). Pendant l'init, attendre la réponse (EP `0x85`, `EVT ≤ 2`, même `SEQ`) avant la commande suivante, timeout 1 s ; sinon le MCU sature et ne répond plus jusqu'au débranchement. Après l'init (xone, Xdongle étape 03) : attente conservée, la réponse arrive par le thread lecteur (`ResponseSignal`) ; `PACKET_TX` jamais attendu ; réponse manquante → plus d'attente.
 
 ### Messages bulk IN
+- Un transfert IN = un message (xone `xone_dongle_process_buffer`). Retirer `info` (4 o) en tête et le trailer (4 o) en fin ; le champ `LEN` n'est pas utilisé.
 - `info u32` : `LEN[13:0]` · `SELF_GEN BIT(15)` · `SEQ[19:16]` · `EVT[23:20]` · `PCIE_INTR BIT(24)` · `QSEL[26:25]` · `PORT[29:27]` · `TYPE[31:30]` ; puis payload ; puis trailer 4 octets.
 - `PORT=1` (CPU_RX) + `SEQ≠0` + `EVT≤2` → réponse à commande. Autres messages `SEQ=1` → ignorer.
 - `PORT=0` (WLAN) → trame WLAN (§4). `PORT=1` → événement :
@@ -137,7 +138,8 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 ### Trames reçues
 - Payload WLAN = RXWI 32 o + trame 802.11.
 - RXWI : `rxinfo u32` (`BIT(14)` = L2PAD : 2 o de bourrage après l'en-tête 802.11) · `ctl u32` (`WCID[7:0]`, `MPDU_LEN[29:16]`) · `tid_sn u16` · `rate u16` · `rssi[4]` · `bbp[16]`.
-- Rejeter si `MPDU_LEN` > octets reçus (écho de notre propre beacon).
+- Rejeter si `MPDU_LEN` > octets reçus (écho de notre propre beacon) ; tronquer la trame à `MPDU_LEN` (bourrage L2PAD non compté).
+- Longueur d'en-tête : mgmt 24 ; data 24 (+6 si `TODS|FROMDS`, +2 si QoS) ; trames de contrôle ignorées.
 - Dispatch sur `frame_control` (type/sous-type) :
 
 | Trame | Action |
@@ -158,7 +160,8 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - On : `RX_FILTR_CFG` = `0x014f13`, beacon `pair=1`, LED clignote. Off : `0x017f17`, `pair=0`, LED fixe si clients sinon éteinte.
 - Timeout 60 s.
 - xone récent : rotation de canal toutes les 2 s pendant l'appairage si aucun client et aucune trame reçue depuis 2 s (manette sur un autre canal). Optionnel, à évaluer étape 03.
-- Réception PAIR_REQ → réponse via port WLAN : TXWI (`ack_ctl=REQ`, `wcid=0xff`, OFDM, `MPDU_DENSITY=4`) + mgmt réservé (`0x70`) DA = manette + payload `70 02 00 45 55 01 0f 8f ff 87 1f` → appairage off.
+- Réception PAIR_REQ → réponse via port WLAN : TXWI (`ack_ctl=REQ`, `wcid=0xff`, OFDM, `MPDU_DENSITY=4` → `flags = 5 << 5`) + mgmt réservé (`0x70`) DA = manette + payload `70 02 00 45 55 01 0f 8f ff 87 1f` → appairage off.
+- Rotation (xone, Xdongle étape 03) : toutes les 2 s, si aucun client et rien entendu depuis 2 s (assoc req, PAIR_REQ, bouton, données), `SWITCH_CHANNEL_OP` sur le canal suivant de la liste (12, circulaire). Beacon non réécrit (octet canal inchangé, comme xone).
 
 ### Association
 - Allouer WCID libre 1..16 (index chip = WCID − 1).
@@ -166,7 +169,8 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - ms `ADD_CLIENT` `[WCID−1, 0, 0, 0, 0x40, 0x1f, 0, 0]`.
 - Assoc resp via port WLAN : TXWI (comme ci-dessus) + mgmt `0x10` ; status `0x0110`, AID `0x0f00`, + 8 o à zéro.
 - LED fixe.
-- Garde-fou xone : aucun paquet GIP dans les 30 s → retirer le client.
+- Garde-fou xone : aucun paquet GIP dans les 30 s → retirer le client (Xdongle étape 03 : « aucune donnée »).
+- Filtrage (xone) : assoc req ignorée si `addr1` ≠ notre MAC ou `addr2` multicast/nulle. Client déjà présent qui se ré-associe : gardé s'il a parlé ou s'il a < 1 s, sinon retiré puis ré-associé. Données acceptées seulement si `addr2` = MAC du client du WCID. Événements par WCID porteurs d'un `assoc_id` (ignorés si le slot a changé). Slot libéré sans le chip : quarantaine 1 s.
 
 ### Retrait
 - Déclencheurs : disassoc, EVT `0x0e`, GIP status non connecté, arrêt.
