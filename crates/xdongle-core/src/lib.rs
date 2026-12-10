@@ -5,6 +5,7 @@
 
 pub mod firmware;
 pub mod model;
+pub mod mt76;
 pub mod usb;
 
 /// Library version, as declared in `Cargo.toml`.

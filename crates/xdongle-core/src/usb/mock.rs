@@ -36,23 +36,44 @@ pub enum Op {
     BulkOut(Vec<u8>),
 }
 
-#[derive(Debug, Default)]
+/// Computes the answer of a control IN request (`request`, `value`, `index`)
+/// when no scripted answer is queued. `None` means "zeros".
+pub type ControlInHandler = Box<dyn FnMut(u8, u16, u16) -> Option<Vec<u8>> + Send>;
+/// Observes control OUT requests (`request`, `value`, `index`, data), e.g. to
+/// emulate registers.
+pub type ControlOutHandler = Box<dyn FnMut(u8, u16, u16, &[u8]) + Send>;
+/// Called for every successful bulk OUT message; may return a transfer to
+/// queue on the event endpoint (e.g. an MCU command response).
+pub type BulkOutHandler = Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Send>;
+
+#[derive(Default)]
 struct State {
     ops: Vec<Op>,
     control_in: VecDeque<Result<Vec<u8>, UsbError>>,
     wlan_in: VecDeque<Result<Vec<u8>, UsbError>>,
     event_in: VecDeque<Result<Vec<u8>, UsbError>>,
     bulk_out_errors: VecDeque<UsbError>,
+    control_in_handler: Option<ControlInHandler>,
+    control_out_handler: Option<ControlOutHandler>,
+    bulk_out_handler: Option<BulkOutHandler>,
 }
 
 /// Scriptable fake dongle.
 ///
-/// - control IN answers are popped from a queue (zeros when empty);
+/// - control IN answers are popped from a queue; when it is empty the
+///   optional [`ControlInHandler`] answers, otherwise zeros;
 /// - bulk IN answers are popped per endpoint ([`UsbError::Timeout`] when empty);
+/// - the optional [`BulkOutHandler`] can react to bulk OUT messages;
 /// - every request is recorded and can be inspected with [`MockTransport::ops`].
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct MockTransport {
     state: Mutex<State>,
+}
+
+impl std::fmt::Debug for MockTransport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MockTransport").finish_non_exhaustive()
+    }
 }
 
 impl MockTransport {
@@ -85,6 +106,21 @@ impl MockTransport {
         self.lock().bulk_out_errors.push_back(err);
     }
 
+    /// Answer control IN requests dynamically once the scripted queue is empty.
+    pub fn set_control_in_handler(&self, handler: ControlInHandler) {
+        self.lock().control_in_handler = Some(handler);
+    }
+
+    /// Observe control OUT requests.
+    pub fn set_control_out_handler(&self, handler: ControlOutHandler) {
+        self.lock().control_out_handler = Some(handler);
+    }
+
+    /// React to bulk OUT messages (queue event IN transfers).
+    pub fn set_bulk_out_handler(&self, handler: BulkOutHandler) {
+        self.lock().bulk_out_handler = Some(handler);
+    }
+
     /// Recorded operations, in order.
     pub fn ops(&self) -> Vec<Op> {
         self.lock().ops.clone()
@@ -111,7 +147,15 @@ impl UsbTransport for MockTransport {
             index,
             len: buf.len(),
         });
-        match s.control_in.pop_front() {
+        let scripted = match s.control_in.pop_front() {
+            Some(r) => Some(r),
+            None => s
+                .control_in_handler
+                .as_mut()
+                .and_then(|h| h(request, value, index))
+                .map(Ok),
+        };
+        match scripted {
             None => {
                 buf.fill(0);
                 Ok(buf.len())
@@ -132,22 +176,29 @@ impl UsbTransport for MockTransport {
         index: u16,
         data: &[u8],
     ) -> Result<(), UsbError> {
-        self.lock().ops.push(Op::ControlOut {
+        let mut s = self.lock();
+        s.ops.push(Op::ControlOut {
             request,
             value,
             index,
             data: data.to_vec(),
         });
+        if let Some(h) = s.control_out_handler.as_mut() {
+            h(request, value, index, data);
+        }
         Ok(())
     }
 
     fn bulk_out(&self, data: &[u8]) -> Result<(), UsbError> {
         let mut s = self.lock();
         s.ops.push(Op::BulkOut(data.to_vec()));
-        match s.bulk_out_errors.pop_front() {
-            Some(e) => Err(e),
-            None => Ok(()),
+        if let Some(e) = s.bulk_out_errors.pop_front() {
+            return Err(e);
         }
+        if let Some(resp) = s.bulk_out_handler.as_mut().and_then(|h| h(data)) {
+            s.event_in.push_back(Ok(resp));
+        }
+        Ok(())
     }
 
     fn bulk_in(&self, ep: BulkIn, buf: &mut [u8], _timeout: Duration) -> Result<usize, UsbError> {
@@ -237,6 +288,35 @@ mod tests {
         m.push_bulk_out_error(UsbError::Disconnected);
         assert_eq!(m.bulk_out(&[0]), Err(UsbError::Disconnected));
         assert_eq!(m.bulk_out(&[0]), Ok(()));
+    }
+
+    #[test]
+    fn handlers_answer_when_queue_is_empty() {
+        let m = MockTransport::new();
+        m.set_control_in_handler(Box::new(|req, _, index| {
+            (req == 0x47 && index == 0x0230).then(|| vec![1, 0, 0, 0])
+        }));
+        m.set_bulk_out_handler(Box::new(|data| Some(data.to_vec())));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = Arc::clone(&seen);
+        m.set_control_out_handler(Box::new(move |req, _, _, data| {
+            seen2.lock().unwrap().push((req, data.to_vec()));
+        }));
+        m.control_out(0x46, 0, 0x0230, &[1, 0, 0, 0]).unwrap();
+        assert_eq!(*seen.lock().unwrap(), [(0x46, vec![1, 0, 0, 0])]);
+        m.push_control_in(Ok(vec![7, 0, 0, 0]));
+        let mut b = [0u8; 4];
+        m.control_in(0x47, 0, 0x0230, &mut b).unwrap();
+        assert_eq!(b, [7, 0, 0, 0]);
+        m.control_in(0x47, 0, 0x0230, &mut b).unwrap();
+        assert_eq!(b, [1, 0, 0, 0]);
+        m.control_in(0x07, 0, 0x1004, &mut b).unwrap();
+        assert_eq!(b, [0; 4]);
+
+        m.bulk_out(&[5, 6]).unwrap();
+        let mut buf = vec![0u8; BulkIn::Event.transfer_len()];
+        assert_eq!(m.bulk_in(BulkIn::Event, &mut buf, T), Ok(2));
+        assert_eq!(&buf[..2], &[5, 6]);
     }
 
     #[test]
