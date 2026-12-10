@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+log = "0.4"
 xdongle-core = { path = "../xdongle-core" }
 
 [lints]
