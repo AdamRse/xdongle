@@ -2,9 +2,11 @@
 //! then stop it cleanly.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::drain::Drain;
 use anyhow::{Context, anyhow};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
@@ -14,6 +16,8 @@ use xdongle_core::usb::{self, DongleInfo, NusbTransport, UsbError};
 
 /// LED blink signalling "dongle ready".
 const READY_BLINK: Duration = Duration::from_secs(3);
+/// Time left to the MCU to run the shutdown commands.
+const SHUTDOWN_GRACE: Duration = Duration::from_millis(200);
 /// Maximum wait for the dongle to come back after the firmware start.
 const REENUM_TIMEOUT: Duration = Duration::from_secs(5);
 const REENUM_POLL: Duration = Duration::from_millis(100);
@@ -41,7 +45,7 @@ pub fn run(firmware_override: Option<&Path>) -> anyhow::Result<()> {
             if reconnect {
                 current = wait_reenumeration(&current)?;
             }
-            open(&current, reconnect)
+            open(&current, reconnect).map(Arc::new)
         },
         &fw,
     )
@@ -50,6 +54,10 @@ pub fn run(firmware_override: Option<&Path>) -> anyhow::Result<()> {
     if mt.missed_response() {
         log::warn!("the dongle did not answer every command during init; {GUARD_HINT}");
     }
+
+    // From now on the chip must be read continuously, or it stops
+    // processing commands.
+    let drain = Drain::start(mt.transport()).context("cannot start the USB readers")?;
 
     if signals.pending().next().is_none() {
         mt.set_led_mode(LedMode::Blink)?;
@@ -70,6 +78,9 @@ pub fn run(firmware_override: Option<&Path>) -> anyhow::Result<()> {
     if let Err(e) = mt.shutdown() {
         log::warn!("clean shutdown failed: {e}");
     }
+    // Keep reading while the MCU runs the shutdown commands.
+    thread::sleep(SHUTDOWN_GRACE);
+    drain.stop();
     log::info!("dongle stopped");
     Ok(())
 }

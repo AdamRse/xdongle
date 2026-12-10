@@ -1,6 +1,7 @@
 //! Xdongle service entry point.
 
 mod cli;
+mod drain;
 mod probe;
 mod service;
 
