@@ -15,6 +15,7 @@ use crate::usb::{BulkIn, UsbError, UsbTransport};
 mod boot;
 mod mcu;
 pub mod message;
+pub mod radio;
 pub mod regs;
 #[cfg(test)]
 #[allow(dead_code)] // helpers shared by several test modules
@@ -69,6 +70,12 @@ pub struct Mt76<T: UsbTransport> {
     wait_resp: bool,
     /// Sleep function (replaced in tests).
     sleep: fn(Duration),
+    /// Radio MAC address.
+    address: [u8; 6],
+    /// Channels with their EFUSE power.
+    channels: [Channel; radio::NUM_CHANNELS],
+    /// Index of the selected channel in `channels`.
+    channel: Option<usize>,
 }
 
 impl<T: UsbTransport> Mt76<T> {
@@ -81,6 +88,9 @@ impl<T: UsbTransport> Mt76<T> {
             seq: 0,
             wait_resp: false,
             sleep: std::thread::sleep,
+            address: [0; 6],
+            channels: radio::CHANNELS,
+            channel: None,
         }
     }
 
