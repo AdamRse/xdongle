@@ -10,11 +10,18 @@
 
 use std::time::Duration;
 
-use crate::usb::{UsbError, UsbTransport};
+use crate::usb::{BulkIn, UsbError, UsbTransport};
 
+mod mcu;
 pub mod message;
 pub mod regs;
+#[cfg(test)]
+#[allow(dead_code)] // helpers shared by several test modules
+mod testing;
 
+pub use mcu::{Bandwidth, Channel, LedMode, RESPONSE_TIMEOUT};
+
+use message::MessageBuf;
 use regs::{CFG, vend};
 
 /// Attempts of a register poll (xone `XONE_MT_POLL_RETRIES`).
@@ -50,6 +57,14 @@ pub type Result<T> = std::result::Result<T, Mt76Error>;
 /// Driver of the MT76 chip of one dongle.
 pub struct Mt76<T: UsbTransport> {
     usb: T,
+    /// Outgoing message buffer, reused for every command.
+    msg: MessageBuf,
+    /// Event endpoint buffer used while waiting for command responses.
+    resp: Vec<u8>,
+    /// Last command sequence number (1..15).
+    seq: u8,
+    /// Wait for a response after each command (during initialisation).
+    wait_resp: bool,
     /// Sleep function (replaced in tests).
     sleep: fn(Duration),
 }
@@ -59,6 +74,10 @@ impl<T: UsbTransport> Mt76<T> {
     pub fn new(usb: T) -> Self {
         Self {
             usb,
+            msg: MessageBuf::with_capacity(regs::FW_CHUNK_SIZE),
+            resp: vec![0; BulkIn::Event.transfer_len()],
+            seq: 0,
+            wait_resp: false,
             sleep: std::thread::sleep,
         }
     }
