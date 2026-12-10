@@ -581,6 +581,7 @@ dependencies = [
  "env_logger",
  "lexopt",
  "log",
+ "rustix",
  "signal-hook",
  "xdongle-core",
 ]

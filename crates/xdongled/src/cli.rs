@@ -9,6 +9,8 @@ pub enum Command {
     Run,
     /// Read-only diagnostic of the dongle setup.
     Probe,
+    /// Ask the running service to start pairing.
+    Pair,
     /// Print usage.
     Help,
     /// Print version.
@@ -22,6 +24,8 @@ pub struct Args {
     pub command: Command,
     /// Firmware file overriding the default search paths.
     pub firmware: Option<PathBuf>,
+    /// File recording what controllers send.
+    pub capture: Option<PathBuf>,
     /// Verbosity (`-v` = debug, `-vv` = trace).
     pub verbose: u8,
 }
@@ -33,12 +37,16 @@ Usage: xdongled [options]
 Userspace driver for the Xbox One wireless dongle.
 
 Without option: initialise the dongle and keep it running until Ctrl+C
-(or SIGTERM). Needs root for now (`sudo xdongled`).
+(or SIGTERM). Needs root for now (`sudo xdongled`). Pairing starts with the
+dongle button, `xdongled --pair` or SIGUSR1, and lasts 60 s.
 
 Options:
+  --pair               ask the running service to pair a controller
+                       (`sudo xdongled --pair` while the service runs as root)
   --probe              check the dongle, kernel driver, firmware and access
                        rights, without touching the device (read-only)
   --firmware <file>    use this firmware file instead of the default locations
+  --capture <file>     record what controllers send into <file> (text)
   -v, --verbose        more logs (repeat for trace); RUST_LOG also works
   -h, --help           show this help
   -V, --version        show the version
@@ -56,11 +64,14 @@ where
     let mut out = Args {
         command: Command::Run,
         firmware: None,
+        capture: None,
         verbose: 0,
     };
     while let Some(arg) = parser.next()? {
         match arg {
             Long("probe") => out.command = Command::Probe,
+            Long("pair") => out.command = Command::Pair,
+            Long("capture") => out.capture = Some(parser.value()?.into()),
             Long("firmware") => out.firmware = Some(parser.value()?.into()),
             Short('v') | Long("verbose") => out.verbose = out.verbose.saturating_add(1),
             Short('h') | Long("help") => return Ok(with_command(out, Command::Help)),
@@ -97,6 +108,15 @@ mod tests {
         let a = parse(["--firmware=/x.bin", "--verbose"]).unwrap();
         assert_eq!(a.firmware, Some(PathBuf::from("/x.bin")));
         assert_eq!(a.verbose, 1);
+    }
+
+    #[test]
+    fn parses_pair_and_capture() {
+        assert_eq!(parse(["--pair"]).unwrap().command, Command::Pair);
+        let a = parse(["--capture", "/tmp/c.txt", "-v"]).unwrap();
+        assert_eq!(a.command, Command::Run);
+        assert_eq!(a.capture, Some(PathBuf::from("/tmp/c.txt")));
+        assert!(parse(["--capture"]).is_err());
     }
 
     #[test]

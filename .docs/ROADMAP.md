@@ -20,7 +20,7 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Validation : `xdongled --probe` sur le dongle réel. ✅ (sans root ; accès USB refusé attendu → udev étape 06)
 - Fait en plus : `fetch-firmware.sh --dest` (tests), `list_dongles` sans ouverture.
 
-## 02 — Initialisation du dongle (MT76) 🔄 (code fait, validation matérielle en attente)
+## 02 — Initialisation du dongle (MT76) 🔄 (code fait, validation matérielle « essai 3 » en attente, faite avec celle de l'étape 03)
 - Couche `mt76` sur `UsbTransport` : registres (MULTI/CFG), efuse, messages MCU (info/padding/trailer), attente des réponses EP `0x85` (séquence 1..15). ✅
 - Upload firmware ; firmware déjà présent → reset IVB + ré-upload (méthode xow). ✅ code / ⏳ matériel
 - Init radio complète (PROTOCOL §3), LED, arrêt propre. ✅ code / ⏳ matériel
@@ -30,22 +30,25 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Tests : séquences USB comparées à un faux chip (`mt76::testing::FakeChip`). ✅
 - **Validation** : `sudo xdongled -v` → `dongle ready`, LED clignote 3 s, `wlx…` disparue ; Ctrl+C → `dongle stopped`. ⏳ utilisateur
 
-## 03 — Appairage et association Wi-Fi 🔲
-- Threads de lecture EP `0x84`/`0x85`, buffers préalloués, plusieurs transferts en vol.
-- Décodage RX (FCE info, RXWI, 802.11, L2PAD) (PROTOCOL §4).
-- Appairage : **par commande en priorité** (CLI / `SIGUSR1`, préférence utilisateur), bouton du dongle en secondaire ; timeout 60 s ; réponse PAIR_REQ. Rotation de canal pendant l'appairage : à évaluer.
-- Table de clients (16 WCID ; 8 manettes exposées max), association, retrait (disassoc, EVT client perdu), garde-fou 30 s sans GIP.
-- Envoi `PACKET_TX` vers un client.
+## 03 — Appairage et association Wi-Fi 🔄 (code fait, validation matérielle en attente)
+- Threads de lecture EP `0x84`/`0x85` (`xdongled::readers`), buffer unique par thread, décodage via `wlan::RxHandler`. ✅ (1 transfert en vol par EP : suffisant ? à voir étape 07)
+- Décodage RX (FCE info, RXWI, 802.11, L2PAD) : `wlan::rx`. ✅
+- Réponses MCU après l'init : attente via `ResponseSignal` alimenté par le lecteur (comme xone). ✅
+- Appairage : `sudo xdongled --pair` (SIGUSR1) + bouton du dongle ; timeout 60 s ; réponse PAIR_REQ ; rotation de canal toutes les 2 s si rien entendu (xone). ✅ code / ⏳ matériel
+- Table de clients (16 WCID, quarantaine 1 s), association, retrait (disassoc, EVT client perdu), garde-fou 30 s sans données, ré-association d'un client muet. ✅ code / ⏳ matériel
+- Envoi `PACKET_TX` vers un client (`Dongle::send_client_data`, utilisé étape 04). ✅ code
+- `--capture <fichier>` : trames reçues des manettes (texte hex) pour les tests de l'étape 04. ✅
 - Selon le résultat de la validation 02 : si `mt76x2u` reprend le dongle → règle `mt76x2u-guard.sh` à intégrer à `install.sh` (étape 06).
-- Lecture EP `0x85` après l'init : passer de l'attente synchrone (init) à un thread lecteur dédié ; réutiliser `message::RxInfo`.
-- Validation : la manette s'appaire, sa LED reste fixe.
+- **Validation** : essai 3 de l'étape 02 (LED) + `sudo xdongled --pair` → `controller … connected`, `… is talking` ; capture fournie. ⏳ utilisateur
 
 ## 04 — Protocole GIP 🔲
 - En-tête varint, chunks (buffer préalloué par client), ACK, plusieurs paquets par trame (PROTOCOL §5).
 - Handshake : ANNOUNCE → IDENTIFY → POWER on → LED → rumble stop ; keep-alive/STATUS ; POWER off à l'arrêt.
 - Rapports d'entrée Xbox One, bouton Guide (VIRTUAL_KEY).
 - Pas d'authentification (étape 12).
-- Tests unitaires sur trames simulées (dont trames tirées de xow/xone et captures de l'étape 03).
+- Tests unitaires sur trames simulées (dont trames tirées de xow/xone et **capture réelle de l'étape 03**, fichier fourni par l'utilisateur).
+- Point d'entrée : `xdongled::readers` (`Rx::Data { wcid, payload }`) → parseur GIP par client ; envoi via `Dongle::send_client_data` (thread de la boucle d'événements). `gip_started` (garde-fou 30 s) : passer de « données reçues » à « en-tête GIP valide » (xone).
+- Arrêt : POWER off (`0x04`) aux manettes avant `Dongle::shutdown`.
 
 ## 05 — Manette virtuelle uinput 🔲
 - `evdev::VirtualDevice` par manette (identité VID/PID réelle, mapping SPECS « Exposition uinput »).

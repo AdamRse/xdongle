@@ -8,21 +8,24 @@
 //! <https://github.com/dlundqvist/xone>) and xow (`dongle/mt76.cpp`,
 //! GPL-2.0-or-later). See `.docs/PROTOCOL.md` §1-§3.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::usb::{BulkIn, UsbError, UsbTransport};
 
 mod boot;
+mod client;
 mod mcu;
 pub mod message;
 pub mod radio;
 pub mod regs;
 #[cfg(test)]
 #[allow(dead_code)] // helpers shared by several test modules
-mod testing;
+pub(crate) mod testing;
 
 pub use boot::{FIRMWARE_RESET_DELAY, FIRMWARE_START_DELAY, FirmwareStart, bring_up};
-pub use mcu::{Bandwidth, Channel, LedMode, RESPONSE_TIMEOUT};
+pub use client::MAX_CLIENT_DATA;
+pub use mcu::{Bandwidth, Channel, LedMode, RESPONSE_TIMEOUT, ResponseSignal};
 
 use message::MessageBuf;
 use regs::{CFG, vend};
@@ -70,6 +73,8 @@ pub struct Mt76<T: UsbTransport> {
     wait_resp: bool,
     /// A command response was missed (MCU unresponsive or foreign firmware).
     missed_resp: bool,
+    /// Responses forwarded by the event endpoint reader (after init).
+    responses: Option<Arc<ResponseSignal>>,
     /// Sleep function (replaced in tests).
     sleep: fn(Duration),
     /// Radio MAC address.
@@ -90,6 +95,7 @@ impl<T: UsbTransport> Mt76<T> {
             seq: 0,
             wait_resp: false,
             missed_resp: false,
+            responses: None,
             sleep: std::thread::sleep,
             address: [0; 6],
             channels: radio::CHANNELS,
@@ -101,6 +107,12 @@ impl<T: UsbTransport> Mt76<T> {
     #[doc(hidden)]
     pub fn set_sleep(&mut self, sleep: fn(Duration)) {
         self.sleep = sleep;
+    }
+
+    /// Set the radio address without the init sequence.
+    #[cfg(test)]
+    pub(crate) fn set_address(&mut self, address: [u8; 6]) {
+        self.address = address;
     }
 
     /// Underlying transport.
@@ -190,7 +202,6 @@ fn split(addr: u32, cfg_req: u8, multi_req: u8) -> (u8, u32) {
 mod tests {
     use super::*;
     use crate::usb::mock::{MockTransport, Op};
-    use std::sync::Arc;
 
     fn no_sleep(_: Duration) {}
 

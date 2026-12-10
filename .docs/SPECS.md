@@ -37,6 +37,7 @@
 - Workspace Cargo :
   - `crates/xdongle-core` (lib) : USB, MT76, Wi-Fi, GIP, abstraction manette. Réutilisable. Pas de `main`, pas de logique systemd, pas d'uinput.
   - `crates/xdongled` (bin) : service, CLI, logs, intégration uinput/systemd, signaux.
+  - CLI : sans option = service ; `--pair` (SIGUSR1 au service trouvé dans `/proc`, `comm` = `xdongled`, hors `--pair`/`--probe`) ; `--probe` ; `--firmware` ; `--capture <fichier>` ; `-v`/`-vv`.
 - Accès matériel derrière des traits → tests avec mocks / trames simulées.
 - Couches :
   - `usb` : trait `UsbTransport` (control in/out vendeur, bulk out, bulk in avec buffers réutilisés). Impl réelle nusb ; impl mock pour tests.
@@ -45,11 +46,12 @@
   - `gip` : en-tête varint, chunks, ack, handshake, décodage des rapports (zéro allocation).
   - `input` (dans `xdongled`) : uinput via `evdev`, FF_RUMBLE.
 - Threads (pas d'async runtime) :
-  - 1 thread lecture EP 5 IN (événements MCU / réponses commandes).
-  - 1 thread lecture EP 4 IN (paquets WLAN / données manettes).
-  - 1 thread par manette pour le retour de force uinput (lecture bloquante du fd uinput).
-  - Thread principal : signaux (`SIGINT`, `SIGTERM`, `SIGUSR1` = appairage).
-  - Écritures USB EP 4 OUT sérialisées (mutex).
+  - 1 thread lecture EP 5 IN (événements MCU / réponses commandes) et 1 thread lecture EP 4 IN (paquets WLAN) : `xdongled::readers`, décodage `wlan::RxHandler` (sans allocation). Réponses MCU → `mt76::ResponseSignal` ; événements → file bornée (`sync_channel` 64) ; données manettes → (étape 04) GIP.
+  - 1 thread signaux (`signal-hook`) : `SIGINT`/`SIGTERM` = arrêt, `SIGUSR1` = appairage → même file.
+  - Thread principal = boucle d'événements : possède `wlan::Dongle` (donc `Mt76`), exécute événements et minuteries (appairage 60 s, rotation canal 2 s, garde-fou 30 s, LED « prêt » 3 s) un par un (équivalent `event_wq` ordonné de xone).
+  - (étape 05+) 1 thread par manette pour le retour de force uinput.
+  - Écritures USB EP 4 OUT sérialisées (mutex dans `NusbTransport`).
+  - Règle : ne jamais garder le verrou de la table de clients pendant une commande MCU (attente d'une réponse livrée par un lecteur).
 
 ## Firmware
 - Propriétaire Microsoft. **Jamais dans le dépôt** (`.gitignore` : `/firmware/`). Non redistribuable (conditions d'utilisation Microsoft) → téléchargé sur la machine de l'utilisateur par script.
@@ -74,6 +76,7 @@
 | Logs | `log` + `env_logger` | 0.4 / 0.11 | core / xdongled | stderr → journald ; niveau via `RUST_LOG` / `-v` |
 | CLI | `lexopt` | 0.3 | xdongled | minimal, sans dépendances |
 | Signaux | `signal-hook` | 0.4 | xdongled | itérateur bloquant, pas de polling |
+| `kill` sûr | `rustix` (feature `process`) | 1 | xdongled | `xdongled --pair` → SIGUSR1 sans `unsafe` ; déjà présent via nusb |
 
 - Pièges crates : `evdev::process_ff_upload` panique si le code n'est pas `UI_FF_UPLOAD` → tester le code avant. `nusb` : API `MaybeFuture` → `.wait()` en mode bloquant.
 - Dépendances système : `build-essential` (linker), `pkg-config`. `libusb` non utilisé (retiré étape 01). Exécution : `cabextract` (ou `7z`), `curl`.
