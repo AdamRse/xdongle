@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::capture::Capture;
+use crate::control::{self, Control};
 use crate::controllers::Controllers;
 use crate::gamepad::{Backend, Uinput};
 use crate::readers::{Msg, Readers};
@@ -74,6 +75,19 @@ pub fn run(
         })
         .context("cannot start the signal thread")?;
 
+    // Lets users pair without root; signals still work without it.
+    let control = match Control::start(Path::new(control::SOCKET), tx.clone()) {
+        Ok(c) => Some(c),
+        Err(e) => {
+            log::warn!(
+                "pairing socket {} unavailable ({e}); pair with the dongle button or \
+                 `sudo xdongled --pair`",
+                control::SOCKET
+            );
+            None
+        }
+    };
+
     let capture = capture_path
         .map(|p| {
             Capture::create(p)
@@ -84,6 +98,9 @@ pub fn run(
 
     let result = run_dongle(firmware_override, channel_scan, &tx, &rx, capture.as_ref());
 
+    if let Some(c) = control {
+        c.stop();
+    }
     signal_handle.close();
     if signal_thread.join().is_err() {
         log::warn!("signal thread panicked");
@@ -154,8 +171,8 @@ fn run_dongle(
         None => {
             let mt = dongle.mt76();
             log::info!(
-                "dongle ready (address {}, channel {}); `sudo xdongled --pair` or the dongle \
-                 button pairs a controller; Ctrl+C stops",
+                "dongle ready (address {}, channel {}); `xdongled --pair` or the dongle \
+                 button pairs a controller",
                 MacFmt(&mt.address()),
                 mt.channel().map_or(0, |c| c.index)
             );
@@ -221,7 +238,7 @@ fn event_loop<T: UsbTransport, B: Backend>(
             },
         };
         let result = match msg {
-            Some(Msg::Signal(SIGUSR1)) => {
+            Some(Msg::Signal(SIGUSR1) | Msg::Pair) => {
                 log::info!("pairing requested");
                 if let Some(c) = capture {
                     c.note(format_args!("pairing requested"));

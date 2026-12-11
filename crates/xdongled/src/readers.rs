@@ -34,6 +34,8 @@ pub enum Msg {
     Dongle(Event),
     /// Unix signal received.
     Signal(i32),
+    /// Pairing requested through the control socket.
+    Pair,
     /// GIP event of a client, for [`xdongle_core::gip::Host`].
     Gip {
         /// Client WCID.

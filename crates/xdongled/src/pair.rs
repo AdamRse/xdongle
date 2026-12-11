@@ -1,12 +1,15 @@
 //! `xdongled --pair`: ask the running service to start pairing.
 //!
-//! The service listens to `SIGUSR1`; this finds it in `/proc` and signals
-//! it. Signalling a service started as root needs root as well.
+//! Through the control socket of the service (no root needed); if there is
+//! none (service started by hand without it), finds the service in `/proc`
+//! and sends it `SIGUSR1`, which needs the same user (or root).
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use anyhow::{Context, anyhow};
+
+use crate::control;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process};
 
@@ -15,11 +18,26 @@ const NAME: &str = "xdongled";
 
 /// Send the pairing request.
 pub fn run() -> anyhow::Result<()> {
+    match control::request_pair(Path::new(control::SOCKET)) {
+        Ok(()) => {
+            log::debug!("pairing request sent to {}", control::SOCKET);
+            print_requested();
+            return Ok(());
+        }
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+            log::debug!("no control socket ({e}), falling back to SIGUSR1");
+        }
+        Err(e) => {
+            return Err(e)
+                .with_context(|| format!("cannot reach the service at {}", control::SOCKET));
+        }
+    }
     let pids =
         find_services(Path::new("/proc"), std::process::id()).context("cannot list processes")?;
     if pids.is_empty() {
         return Err(anyhow!(
-            "xdongled is not running: start it first (`sudo xdongled`)"
+            "xdongled is not running: plug the dongle in (the service starts by itself once \
+             installed) or start it by hand (`sudo xdongled`)"
         ));
     }
     for pid in pids {
@@ -35,11 +53,15 @@ pub fn run() -> anyhow::Result<()> {
         })?;
         log::debug!("SIGUSR1 sent to pid {pid}");
     }
+    print_requested();
+    Ok(())
+}
+
+fn print_requested() {
     println!(
         "Pairing requested: the dongle LED blinks for up to 60 s; press the pairing \
          button of the controller."
     );
-    Ok(())
 }
 
 /// Pids of running services in `proc_dir`, except `me` and other

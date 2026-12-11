@@ -53,6 +53,18 @@ fn loop_pairs_on_sigusr1_and_stops_on_sigterm() {
 }
 
 #[test]
+fn loop_pairs_on_control_request() {
+    let (_m, mut dongle) = mock_dongle();
+    let (tx, rx) = mpsc::sync_channel(8);
+    send(&tx, &[Msg::Pair, Msg::Signal(SIGINT)]);
+    assert_eq!(
+        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
+        End::Stopped
+    );
+    assert!(dongle.is_pairing());
+}
+
+#[test]
 fn loop_ends_when_unplugged() {
     let (m, mut dongle) = mock_dongle();
     let (tx, rx) = mpsc::sync_channel(8);
