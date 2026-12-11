@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Xdongle: start xdongled when an Xbox wireless dongle is plugged in.
+# Installed by scripts/install.sh, removed by scripts/uninstall.sh.
+# The service runs as root (sandboxed): no permission change is needed.
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="02e6|02fe|02f9|091e", TAG+="systemd", ENV{SYSTEMD_WANTS}+="xdongled.service"

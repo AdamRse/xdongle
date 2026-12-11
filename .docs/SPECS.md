@@ -37,7 +37,8 @@
 - Workspace Cargo :
   - `crates/xdongle-core` (lib) : USB, MT76, Wi-Fi, GIP, abstraction manette. Réutilisable. Pas de `main`, pas de logique systemd, pas d'uinput.
   - `crates/xdongled` (bin) : service, CLI, logs, intégration uinput/systemd, signaux.
-  - CLI : sans option = service ; `--pair` (SIGUSR1 au service trouvé dans `/proc`, `comm` = `xdongled`, hors `--pair`/`--probe`) ; `--probe` ; `--firmware` ; `--capture <fichier>` ; `-v`/`-vv`.
+  - CLI : sans option = service ; `--pair` (datagramme `pair` sur `/run/xdongle/control`, sans root ; repli : SIGUSR1 au service trouvé dans `/proc`, `comm` = `xdongled`, hors `--pair`/`--probe`) ; `--probe` ; `--firmware` ; `--capture <fichier>` ; `-v`/`-vv`.
+  - Codes de sortie : 0 arrêt ou dongle débranché ; 69 pas de dongle / pas de firmware (systemd ne relance pas) ; 1 autres erreurs (relance).
 - Accès matériel derrière des traits → tests avec mocks / trames simulées.
 - Couches :
   - `usb` : trait `UsbTransport` (control in/out vendeur, bulk out, bulk in avec buffers réutilisés). Impl réelle nusb ; impl mock pour tests.
@@ -82,6 +83,13 @@
 - Dépendances système : `build-essential` (linker), `pkg-config`. `libusb` non utilisé (retiré étape 01). Exécution : `cabextract` (ou `7z`), `curl`.
 - Distribution : scripts `install.sh`/`uninstall.sh` (étape 06), puis paquet `.deb` (étape 11).
 - Cible : Debian/Ubuntu/Mint en priorité (testé : Ubuntu 26.04, noyau 7.0).
+
+## Service système (étape 06)
+- `dist/70-xdongle.rules` : `SYSTEMD_WANTS=xdongled.service` sur `045e:02e6|02fe|02f9|091e` (`usb_device`). Aucun changement de droits.
+- `dist/xdongled.service` : root **sans capacité** (`CapabilityBoundingSet=` vide : root reste propriétaire des nœuds usbfs et de `/dev/uinput`), `PrivateNetwork`, `ProtectSystem=strict`, `DevicePolicy=closed` + `char-usb_device` + `/dev/uinput`, `RuntimeDirectory=xdongle`. `Restart=on-failure` (2 s, 5/60 s), `RestartPreventExitStatus=69`. Pas de `[Install]`, pas de `BindsTo` (le dongle se ré-énumère au démarrage du firmware).
+- Fin : le service sort seul au débranchement (code 0).
+- Veille : décalage `CLOCK_BOOTTIME − CLOCK_MONOTONIC` vérifié toutes les 2 s (`resume::SuspendWatch`, seuil 1 s) → ré-init complète. Dongle perdu (USB) → attente 10 s d'un dongle → ré-init ; sinon fin. Pas de D-Bus/logind.
+- Installation : `scripts/install.sh` (compile, firmware, `/usr/local/bin`, `/etc/udev/rules.d`, `/etc/systemd/system`, garde `mt76x2u`, `udevadm trigger`) ; `scripts/uninstall.sh` (`--purge` = firmware). `--root <dir>` : installation dans un dossier (tests, futur `.deb`).
 
 ## Exposition uinput (étape 05)
 - Identité : VID/PID de la manette (paquet Announce), version = firmware majeur.mineur (`0x0301`), bus `BUS_USB` (comme xpad ; xone : `BUS_VIRTUAL`, repli possible si un jeu la refuse) → reconnue nativement par SDL/Steam comme manette Xbox One.

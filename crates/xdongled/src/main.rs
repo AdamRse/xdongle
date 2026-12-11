@@ -2,11 +2,13 @@
 
 mod capture;
 mod cli;
+mod control;
 mod controllers;
 mod gamepad;
 mod pair;
 mod probe;
 mod readers;
+mod resume;
 mod service;
 
 use std::process::ExitCode;
@@ -68,7 +70,11 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 log::error!("{e:#}");
-                ExitCode::FAILURE
+                if e.is::<service::Unavailable>() {
+                    ExitCode::from(service::EXIT_UNAVAILABLE)
+                } else {
+                    ExitCode::FAILURE
+                }
             }
         },
     }

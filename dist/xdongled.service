@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Xdongle service. Started by udev (70-xdongle.rules) when a dongle is
+# plugged in; ends by itself when the dongle is unplugged. No [Install]
+# section: nothing to enable.
+# Installed by scripts/install.sh, removed by scripts/uninstall.sh.
+
+[Unit]
+Description=Xdongle: Xbox One wireless dongle driver
+Documentation=https://github.com/AdamRse/xdongle
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/xdongled
+# 0: stopped or dongle unplugged; 69: no dongle or no firmware (user action
+# needed); anything else is restarted.
+Restart=on-failure
+RestartSec=2
+RestartPreventExitStatus=69
+TimeoutStopSec=5
+# Control socket for `xdongled --pair` without root (/run/xdongle/control).
+RuntimeDirectory=xdongle
+RuntimeDirectoryMode=0755
+
+# Sandbox: root (owner of the usbfs nodes and /dev/uinput) without any
+# capability, no network, read-only system, only the USB devices and uinput.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+DeviceAllow=/dev/uinput rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
