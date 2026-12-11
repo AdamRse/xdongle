@@ -8,8 +8,16 @@
 # output in one directory.
 #
 # Trials: "a" = default (channel scan while pairing), "b" = --no-pair-scan.
-# Must run as root (the service needs it until step 06).
+# Run it as a normal user: it builds the release binary, then restarts
+# itself with sudo (the service needs root until step 06).
 set -euo pipefail
+
+cd "$(dirname "$0")/.."
+if [[ $EUID -ne 0 ]]; then
+    echo "building xdongled (release)..."
+    cargo build -q --release
+    exec sudo "$0" "$@"
+fi
 
 readonly READY_TIMEOUT=40
 readonly PAIR_WAIT=65
@@ -17,7 +25,7 @@ readonly AFTER_CONNECT=15
 
 usage() {
     cat <<EOF
-Usage: sudo $(basename "$0") [options]
+Usage: $(basename "$0") [options]   (builds, then asks for sudo)
 
 Run the pairing trials and store logs in the output directory.
 
@@ -51,7 +59,6 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ $EUID -eq 0 ]] || die "run with sudo: sudo $0"
 [[ -x "$BIN" ]] || die "$BIN not found: run \`cargo build --release\` first"
 [[ "$TRIALS" =~ ^[ab]+$ ]] || die "--trials takes a and/or b"
 if [[ -z "$IFACE" ]] && command -v iw >/dev/null; then
@@ -114,7 +121,7 @@ check_beacon() {
 }
 
 run_trial() {
-    local trial="$1" extra=() label log pid mac result
+    local trial="$1" extra=() label log pid mac result led trial_start
     case "$trial" in
         a) label="default (channel scan)" ;;
         b) label="fixed channel (--no-pair-scan)"; extra=(--no-pair-scan) ;;
@@ -125,6 +132,7 @@ run_trial() {
     echo "Turn the controller OFF (hold its Xbox button ~6 s), then press Enter."
     read -r _
 
+    trial_start=$(date '+%Y-%m-%d %H:%M:%S')
     "$BIN" -v "${extra[@]}" --capture "$OUT/capture-$trial.txt" >"$log" 2>&1 &
     pid=$!
     echo "starting the dongle..."
@@ -137,6 +145,12 @@ run_trial() {
         return
     fi
     mac=$(grep -oE 'address ([0-9a-f]{2}:){5}[0-9a-f]{2}' "$log" | head -1 | cut -d' ' -f2)
+
+    echo
+    echo "Dongle ready. Look at the dongle LED now:"
+    echo "  o = off   b = blinking   s = solid on"
+    read -r -p "LED state [o/b/s]: " led
+    echo "trial $trial: LED after start = ${led:-?}" >>"$summary"
 
     kill -USR1 "$pid"
     echo
@@ -167,6 +181,10 @@ run_trial() {
     done
     kill -KILL "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
+
+    # Kernel messages about USB / mt76 during the trial (driver conflicts).
+    journalctl -k --no-pager --since "$trial_start" 2>/dev/null |
+        grep -iE 'mt76|usb' | tail -40 >"$OUT/kernel-$trial.txt" || true
 }
 
 trap give_back EXIT
