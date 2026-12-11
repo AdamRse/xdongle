@@ -38,6 +38,7 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Table de clients (16 WCID, quarantaine 1 s), association, retrait (disassoc, EVT client perdu), garde-fou 30 s sans données, ré-association d'un client muet. ✅ code / ⏳ matériel
 - Envoi `PACKET_TX` vers un client (`Dongle::send_client_data`, utilisé étape 04). ✅ code
 - `--capture <fichier>` : trames reçues des manettes (texte hex) pour les tests de l'étape 04. ✅
+- Essai Ubuntu 2026-12-11 : manette jamais vue pendant l'appairage ❌ → diagnostics `-v`, beacon suivant la rotation, `--no-pair-scan`. Nouvel essai ⏳
 - Selon le résultat de la validation 02 : si `mt76x2u` reprend le dongle → règle `mt76x2u-guard.sh` à intégrer à `install.sh` (étape 06).
 - **Validation** : essai 3 de l'étape 02 (LED) + `sudo xdongled --pair` → `controller … connected`, `… is talking` ; capture fournie. ⏳ utilisateur
 

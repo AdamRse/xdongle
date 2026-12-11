@@ -44,7 +44,11 @@ enum End {
 }
 
 /// Run the service until a stop signal.
-pub fn run(firmware_override: Option<&Path>, capture_path: Option<&Path>) -> anyhow::Result<()> {
+pub fn run(
+    firmware_override: Option<&Path>,
+    capture_path: Option<&Path>,
+    channel_scan: bool,
+) -> anyhow::Result<()> {
     let (tx, rx) = mpsc::sync_channel::<Msg>(EVENT_QUEUE);
 
     // Installed first: a stop request during init is honoured right after
@@ -72,7 +76,7 @@ pub fn run(firmware_override: Option<&Path>, capture_path: Option<&Path>) -> any
         })
         .transpose()?;
 
-    let result = run_dongle(firmware_override, &tx, &rx, capture.as_ref());
+    let result = run_dongle(firmware_override, channel_scan, &tx, &rx, capture.as_ref());
 
     signal_handle.close();
     if signal_thread.join().is_err() {
@@ -86,6 +90,7 @@ pub fn run(firmware_override: Option<&Path>, capture_path: Option<&Path>) -> any
 
 fn run_dongle(
     firmware_override: Option<&Path>,
+    channel_scan: bool,
     tx: &mpsc::SyncSender<Msg>,
     rx: &Receiver<Msg>,
     capture: Option<&Arc<Capture>>,
@@ -113,6 +118,10 @@ fn run_dongle(
     // From now on the chip must be read continuously, or it stops
     // processing commands; command responses come through the readers.
     let mut dongle = Dongle::new(mt);
+    dongle.set_channel_scan(channel_scan);
+    if !channel_scan {
+        log::info!("channel scan while pairing disabled");
+    }
     let readers = Readers::start(dongle.mt76().transport(), &dongle.rx_handler(), tx, capture)
         .context("cannot start the USB readers")?;
 

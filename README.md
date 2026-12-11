@@ -49,6 +49,7 @@ sudo ./target/release/xdongled        # ajouter -v pour plus de détails
 - `Ctrl+C` arrête proprement (LED et radio éteintes).
 - `sudo` est nécessaire jusqu'à l'étape 06 (règle udev).
 - Option `--firmware <fichier>` pour utiliser un autre fichier firmware.
+- Option `--no-pair-scan` : pendant l'appairage, le dongle reste sur un seul canal radio (par défaut il en change toutes les 2 s tant qu'aucune manette ne répond).
 
 ### Appairer une manette
 Le service doit tourner (voir ci-dessus). Dans un **autre** terminal :
@@ -91,7 +92,7 @@ Si la règle de repli `mt76x2u` a été installée (voir Dépannage) :
   puis débrancher/rebrancher le dongle et relancer `sudo xdongled`. État : `./scripts/mt76x2u-guard.sh status`. Retour en arrière : `./scripts/mt76x2u-guard.sh remove`.
 - **`xdongled --pair` : « xdongled is not running »** : lancer d'abord le service (`sudo ./target/release/xdongled`) dans un autre terminal.
 - **`xdongled --pair` : « not allowed to signal the service »** : ajouter `sudo` (le service tourne en root).
-- **Appairage : rien ne se passe** : maintenir le bouton d'appairage de la manette jusqu'au clignotement rapide de son logo, manette près du dongle. Relancer `--pair` (60 s max). Si ça persiste : relancer le service avec `-vv` et transmettre les logs.
+- **Appairage : rien ne se passe** : maintenir le bouton d'appairage de la manette jusqu'au clignotement rapide de son logo, manette près du dongle. Relancer `--pair` (60 s max). Essayer aussi le service avec `--no-pair-scan` (le dongle reste sur un seul canal radio pendant l'appairage). Si ça persiste : relancer le service avec `-v` et transmettre les logs.
 - **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal, le pilote Wi-Fi du noyau reprend le dongle (sauf si la règle de repli est installée).
 - **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
 
@@ -154,31 +155,32 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-11 : étape 03 codée ; validation matérielle en cours.** Sur le PC Debian 13, l'initialisation du dongle a marché (`dongle ready`, puis `dongle stopped`). Reste à vérifier la LED et à tester l'appairage d'une manette Xbox One (points 2 à 8, faisables sur n'importe quel PC). Si `timed out waiting for firmware chunk DMA` apparaît : débrancher/rebrancher le dongle et relancer ; si ça persiste, `./scripts/mt76x2u-guard.sh install`, rebrancher, relancer.
+**État au 2026-12-11 : étape 03 codée ; l'appairage d'une manette ne marche pas encore** (la manette n'est jamais vue). Des diagnostics ont été ajoutés : il faut refaire un essai et transmettre les logs.
 
-1. Débrancher/rebrancher le dongle (pour partir d'un état propre).
-2. Terminal 1 :
+1. Mettre à jour et compiler :
    ```bash
    git switch main && git pull
    cargo build --release
-   sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt
    ```
-   Attendu : `firmware running`, puis `dongle ready` ; la LED du dongle est **éteinte** (si elle reste allumée ou clignote : le dongle ignore les commandes, le signaler).
-3. Terminal 2 :
+2. **Essai A (réglage par défaut)** — terminal 1 :
    ```bash
-   sudo ./target/release/xdongled --pair
+   sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt 2>&1 | tee ~/xdongle-essai-a.txt
    ```
-   Attendu : LED du dongle qui clignote ; terminal 1 : `pairing for 60 s`.
-4. Manette allumée, **maintenir son bouton d'appairage** (petit bouton sur la tranche) jusqu'au clignotement rapide du logo.
-   Attendu (terminal 1, en moins de 60 s) : `controller … paired`, `controller … connected (client 1)`, `… is talking` ; LED du dongle **fixe**.
-   Le logo de la manette peut continuer à clignoter : normal avant l'étape 04.
-5. Attendre ~10 s, puis éteindre la manette (maintenir son bouton Xbox ~6 s). Attendu : `controller … left` (peut prendre plusieurs secondes), LED du dongle éteinte.
-6. Optionnel : appuyer brièvement sur le bouton du dongle → `dongle button pressed`, `pairing for 60 s`.
-7. `Ctrl+C` dans le terminal 1 → attendu : `dongle stopped`, LED éteinte.
-8. Donner le résultat à l'agent : coller les logs du terminal 1 et joindre le fichier, par exemple :
-   « Validation étape 03 : OK / pas OK (décrire LED dongle + manette), logs : … » puis `cat ~/xdongle-capture.txt` (ou son chemin).
-   - Si tout est OK : l'agent passe les étapes 02 et 03 en ✅, puis dire « Tu peux faire l'étape 04 ».
-   - Sinon : l'agent analyse les logs et corrige avant d'aller plus loin.
+   Attendu : `dongle ready`, LED du dongle éteinte.
+3. Terminal 2 : `sudo ./target/release/xdongled --pair`, puis tout de suite maintenir le petit bouton d'appairage de la manette (sur la tranche) jusqu'au clignotement **rapide** du logo. Garder la manette à moins d'un mètre.
+4. Pendant que le dongle clignote, dans le terminal 2 (vérifie que le dongle émet bien sa « balise » radio, via la carte Wi-Fi interne du PC) :
+   ```bash
+   sudo iw dev wlp2s0 scan | grep -i -B2 -A12 "62:45:b4:f2:8d:fc"
+   ```
+   Attendu : un bloc `BSS 62:45:b4:f2:8d:fc` (avec une fréquence en MHz). Rien du tout = le dongle n'émet pas. (Si `wlp2s0` n'existe pas : `iw dev` donne le nom de la carte.)
+5. Attendre la fin des 60 s, puis `Ctrl+C` dans le terminal 1.
+6. **Essai B (canal fixe)** : comme les points 2 à 5, mais en lançant le service avec :
+   ```bash
+   sudo ./target/release/xdongled -v --no-pair-scan --capture ~/xdongle-capture.txt 2>&1 | tee ~/xdongle-essai-b.txt
+   ```
+7. Envoyer à l'agent : les fichiers `~/xdongle-essai-a.txt` et `~/xdongle-essai-b.txt` (complets, **depuis le début** : les lignes de démarrage comptent), le résultat du point 4 pour chaque essai, et ce qu'ont fait la LED du dongle et le logo de la manette.
+   - Si un essai réussit (`controller … connected`) : l'agent passe l'étape 03 en ✅ et garde le bon réglage.
+   - Sinon : l'agent analyse les logs avant d'aller plus loin.
 
 Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 

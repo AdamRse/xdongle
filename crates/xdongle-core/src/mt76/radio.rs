@@ -406,8 +406,14 @@ impl<T: UsbTransport> Mt76<T> {
                 regs::RX_FILTER_NORMAL
             },
         )?;
+        self.write_beacon(enable)
+    }
+
+    /// Write the beacon for the current channel and start sending it
+    /// (xone `xone_mt76_write_beacon` + timer setup of `set_pairing`).
+    pub fn write_beacon(&mut self, pairing: bool) -> Result<()> {
         let chan = self.channel().map_or(1, |c| c.index);
-        let frame = beacon(&self.address, chan, enable);
+        let frame = beacon(&self.address, chan, pairing);
         self.burst_write(regs::BEACON_BASE, &frame)?;
         // TSF timer in AP mode, TBTT timer, beacon transmission.
         self.write_reg(

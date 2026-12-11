@@ -26,6 +26,8 @@ pub struct Args {
     pub firmware: Option<PathBuf>,
     /// File recording what controllers send.
     pub capture: Option<PathBuf>,
+    /// Stay on one channel while pairing (no channel rotation).
+    pub no_pair_scan: bool,
     /// Verbosity (`-v` = debug, `-vv` = trace).
     pub verbose: u8,
 }
@@ -47,6 +49,8 @@ Options:
                        rights, without touching the device (read-only)
   --firmware <file>    use this firmware file instead of the default locations
   --capture <file>     record what controllers send into <file> (text)
+  --no-pair-scan       stay on one radio channel while pairing (by default
+                       the channel changes every 2 s until a controller answers)
   -v, --verbose        more logs (repeat for trace); RUST_LOG also works
   -h, --help           show this help
   -V, --version        show the version
@@ -65,6 +69,7 @@ where
         command: Command::Run,
         firmware: None,
         capture: None,
+        no_pair_scan: false,
         verbose: 0,
     };
     while let Some(arg) = parser.next()? {
@@ -72,6 +77,7 @@ where
             Long("probe") => out.command = Command::Probe,
             Long("pair") => out.command = Command::Pair,
             Long("capture") => out.capture = Some(parser.value()?.into()),
+            Long("no-pair-scan") => out.no_pair_scan = true,
             Long("firmware") => out.firmware = Some(parser.value()?.into()),
             Short('v') | Long("verbose") => out.verbose = out.verbose.saturating_add(1),
             Short('h') | Long("help") => return Ok(with_command(out, Command::Help)),
@@ -116,6 +122,8 @@ mod tests {
         let a = parse(["--capture", "/tmp/c.txt", "-v"]).unwrap();
         assert_eq!(a.command, Command::Run);
         assert_eq!(a.capture, Some(PathBuf::from("/tmp/c.txt")));
+        assert!(!a.no_pair_scan);
+        assert!(parse(["--no-pair-scan"]).unwrap().no_pair_scan);
         assert!(parse(["--capture"]).is_err());
     }
 

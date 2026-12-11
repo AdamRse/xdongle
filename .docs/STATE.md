@@ -1,6 +1,21 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11 (clignotement « prêt » supprimé, Ubuntu 26.04 de nouveau), étape 03 codée, **validation matérielle partielle** (voir « Validation 03 »). Reste : LED (essai 3), appairage manette, capture (checklist `README.md` § « Reprendre là où on en est », à partir du point 3). Prochaine : **étape 04** après retour (logs + fichier de capture).
+Dernière mise à jour : 2026-12-11, étape 03 codée, **appairage manette en échec** (voir « Validation 03 — Ubuntu »). Diagnostics ajoutés, nouvel essai en attente (checklist `README.md` § « Reprendre là où on en est »). Prochaine : **étape 04** seulement après un appairage réussi.
+
+## Validation 03 — Ubuntu 26.04 (2026-12-11)
+- Init OK, `--pair` OK (LED clignote, `pairing for 60 s`). **Aucune trame de la manette vue** en 3 essais (manette allumée avant/après, bouton d'appairage manette maintenu → clignotement rapide) : seuls des `pairing scan: channel X -> Y` toutes les 2 s, puis `no controller paired within 60 s`.
+- Log fourni commence à `channel 6 -> 11` (canal de départ inconnu : init avait choisi 36 sur Debian) ; demander les lignes de démarrage.
+- Rien n'était loggé des trames reçues (sauf manette connue) → aveugle.
+- Hypothèses :
+  1. Rotation de canal (xone `78a5bbf`, 2026-02, « petit dongle », expérimentale ; xow et xone d'avant : canal fixe, octet canal du beacon = 0) : la balise gardait le canal de départ alors que le dongle écoutait ailleurs → manette envoyée sur le mauvais canal, ou manette et dongle qui tournent chacun de leur côté.
+  2. Balise non émise (TX radio muet) → vérif `iw scan` depuis la carte interne `wlp2s0` (ath10k, 5 GHz OK).
+  3. Différence xow : `writeBeacon` lit-modifie `BEACON_TIME_CFG` (garde l'intervalle) et refait `CALIBRATION_OP RXDCOC 0` après chaque écriture de beacon ; xone non. Piste suivante si 1-2 négatifs.
+- Correctifs/diagnostics (commit `903d943`) :
+  - `Frame::Management` (trames de gestion non gérées) ; en appairage, `-v` logge toute trame de gestion sauf beacons (`pairing: management frame …`), données d'inconnus, demandes d'association (acceptées/ignorées), PAIR_REQ, autres commandes client.
+  - `Mt76::write_beacon` public ; rotation → beacon réécrit avec le nouveau canal.
+  - `--no-pair-scan` (`Dongle::set_channel_scan(false)`) : appairage sur canal fixe.
+  - Log `pairing for 60 s on channel N`.
+
 
 ## Validation 03 — essais du 2026-12-10 (nouvelle machine : Debian 13, noyau 6.12)
 - Machine : **Debian 13 trixie** (pas Ubuntu), `firmware-misc-nonfree` **absent** → pas de `mediatek/mt7662u*.bin`. `mt76x2u` chargé mais son probe échoue (« kernel driver: none bound »).
@@ -14,14 +29,14 @@ Dernière mise à jour : 2026-12-11 (clignotement « prêt » supprimé, Ubuntu 
 - Étapes 00-01 : recherche, outillage, firmware, détection. Détails : historique git.
 - Étape 02 (init MT76) : `mt76::{regs, message, mcu, boot, radio, testing}`, `bring_up`, service. Essai 2 : init OK sur matériel, LED restait clignotante → correctif « lire les EP IN en continu » (essai 3 non fait).
 - Étape 03 :
-  - `xdongle-core::wlan::rx` : `parse_message` → `Message::{CommandResponse, Button, ClientLost, Frame, Event, Ignored}` ; `Frame::{Data, AssociationRequest, Disassociation, ClientCommand, Other}` ; RXWI, L2PAD, `MPDU_LEN`, en-têtes 802.11. Emprunte le buffer (zéro allocation).
+  - `xdongle-core::wlan::rx` : `parse_message` → `Message::{CommandResponse, Button, ClientLost, Frame, Event, Ignored}` ; `Frame::{Data, AssociationRequest, Disassociation, ClientCommand, Management, Other}` ; RXWI, L2PAD, `MPDU_LEN`, en-têtes 802.11. Emprunte le buffer (zéro allocation).
   - `mt76::client` : `send_wlan`, `pair_client`, `associate_client`, `remove_client`, `send_client_data` (PACKET_TX, max `MAX_CLIENT_DATA` = 1556 o), `set_channel(idx)`, `channel_index`, `channels`.
   - `mt76::ResponseSignal` + `Mt76::attach_responses` : après l'init, les commandes attendent leur réponse via le lecteur EP `0x85` (xone). Réactivé seulement si aucune réponse manquée pendant l'init.
   - `wlan::clients::ClientTable` : 16 slots, `assoc_id`, quarantaine 1 s, `accept_data` (→ premier message ?).
   - `wlan::dongle` : `RxHandler` (threads lecteurs : réponses → signal, données → `Rx::Data`, reste → `Event`) ; `Dongle` (boucle : `handle(Event, now)`, `tick(now)`, `next_deadline()`, `set_pairing`, `start_ready_blink`, `send_client_data`, `shutdown`). Logique xone : appairage 60 s, rotation canal 2 s, garde-fou 30 s, ré-association d'un client muet, LED.
   - `xdongled` : `readers` (remplace `drain`) ; `service` (file bornée 64, thread signaux SIGINT/SIGTERM/SIGUSR1, boucle d'événements, arrêt propre ou « dongle unplugged ») ; `pair` (`--pair` : `/proc/*/comm` = `xdongled`, hors `--pair`/`--probe`, `rustix::kill_process` SIGUSR1, EPERM → indice sudo) ; `capture` (`--capture <fichier>` : `<s> rx <wcid> <hex>` + lignes `#` de contexte, flush par ligne).
   - Vérifié sans matériel : `--pair` sur faux processus `xdongled` (signal reçu) ; service sans root → arrêt propre « permission denied ». **Rien envoyé au dongle par l'agent.**
-- Tests : 98 (core 83, xdongled 15).
+- Tests : 99 (core 84, xdongled 15).
 
 ## Décisions (formulaire étape 03, 2026-12-10)
 - Essai 3 (étape 02) fait par l'utilisateur **avec** la validation 03 (pas d'attente).
