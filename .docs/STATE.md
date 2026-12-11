@@ -1,42 +1,47 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11. Étape 03 **validée** (manette connectée). Prochaine : étape 04 (GIP).
-Détails des essais passés : `HISTORY.md` (archive 2026-12-11), à consulter par `grep -n` uniquement.
+Dernière mise à jour : 2026-12-11. Étape 04 (GIP) **codée**, validation matérielle en attente (`scripts/gip-test.sh`). Ensuite : étape 05 (uinput).
+Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquement.
 
-## Validation 03 — ✅ 2026-12-11 (commit `0568047`)
-- Cause de l'échec : `mt76x2u` prenait le dongle au branchement → puce patchée par le noyau, RX OK mais **aucune émission** (beacon invisible). Remède : `mt76x2u-guard.sh install` + rebranchement (fait par `pairing-test.sh`).
-- Essais a (rotation) et b (`--no-pair-scan`) : beacon vu par `iw scan`, `controller … connected` ~2-3 s après `--pair`, `is talking`, 53-54 trames de données, aucun WARN.
-- Manette déjà appairée à ce dongle : reconnexion sans bouton d'appairage. Appairage d'une manette neuve (bouton) non testé.
-- LED éteinte au démarrage sans client : OK (essai 3 étape 02 validé).
-- Capture brute de l'essai 03 : non conservée (`outputs/` vidé en fin d'étape) ; faits utiles ci-dessus.
-- Guard obligatoire → à intégrer à `install.sh` (étape 06).
+## Validation 04 — ⏳ utilisateur
+- Script : `./scripts/gip-test.sh` (compile, sudo, consignes FR, réponses o/n) → `outputs/` : `summary.txt`, `gip-1.log`, `gip-2.log`, `gip-{1,2}-capture.txt`, `kernel.log`.
+- Test 1 : manette déjà appairée → handshake (`controller ready`), LED manette fixe, boutons A/B/X/Y/LB/Menu/haut, Guide, batterie, extinction à l'arrêt.
+- Test 2 : appairage par boutons dongle + manette (jamais testé à l'étape 03).
+- Manette de l'utilisateur : Xbox One (modèle exact inconnu ; voir PID dans le log `client N: … (045e:xxxx)`).
+- **À faire au retour** : analyser `outputs/` ; ajouter un test de rejeu de `gip-1-capture.txt` (trames réelles, quelques lignes copiées dans un test, pas le fichier) ; reporter les faits utiles dans `PROTOCOL.md` ; vider `outputs/` ; ROADMAP 04 → ✅.
+- Si pas de handshake : regarder si ANNOUNCE arrive (`client N: Xbox…`), si IDENTIFY arrive (`identified`, `-vv`), sinon le repli 2 s (`no IDENTIFY`). Si la manette ne reçoit rien : vérifier `PACKET_TX` (trace `client N <- OutPacket(...)` en `-vv`).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
-- `xdongle-core` : `usb` (trait `UsbTransport`, nusb, mock), `mt76` (regs, message, mcu, boot, radio, client, `testing::FakeChip`), `wlan` (`rx` parseur sans allocation, `clients` table 16 WCID, `dongle` logique xone : appairage 60 s, rotation 2 s, garde-fou 30 s, LED).
-- `xdongled` : `cli`, `service` (boucle d'événements, file 64, signaux), `readers` (threads EP `0x84`/`0x85`), `pair` (SIGUSR1), `capture`, `probe`.
-- Tests : 99 (core 84, xdongled 15). Gros modules de tests dans `<module>/tests.rs`.
+- `xdongle-core` : `usb`, `mt76` (regs, message, mcu, boot, radio, `client` public, `testing::FakeChip`), `wlan` (`rx`, `clients`, `dongle`), `gip` :
+  - `header` (varint, en-tête pair, itérateur `Packets`), `packet` (`OutPacket` taille fixe `Copy`, `Sequence`), `report` (Announce, Status/Battery, Identify, InputReport, Guide, `Buttons`), `receiver` (chunks, ACK → `Notice`), `host` (`Host` : handshake, minuteries, power off).
+- `xdongled` : `cli`, `service` (boucle d'événements + `Host`), `readers` (threads EP ; WLAN → `controllers`), `controllers` (réception GIP par client, logs), `pair`, `capture`, `probe`.
+- Tests : 130 (core 111, xdongled 19).
 
 ## Décisions
-- Appairage : `sudo xdongled --pair` (SIGUSR1) + bouton du dongle. Pas de socket. Rotation de canal comme xone.
-- `--capture <fichier>` (texte hex) → tests de l'étape 04.
-- Réponses MCU attendues aussi à l'exécution (xone). « GIP démarré » = première trame de données acceptée (à affiner étape 04).
-- LED : clignote = appairage, fixe = manette, sinon éteinte (pas de clignotement au démarrage).
+- Appairage : `sudo xdongled --pair` (SIGUSR1) + bouton du dongle. Rotation de canal comme xone.
+- GIP réception : thread lecteur WLAN (`controllers::Controllers`, 16 `Receiver`, 4 Kio préalloués chacun). Entrées : décodées et loguées (`-v` boutons, `-vv` tout), sans allocation ni passage par la file.
+- GIP envoi : uniquement depuis la boucle d'événements (`Msg::Gip { wcid, assoc_id, HostEvent }` → `Host` → `Dongle::send_client_data`). ACK inclus (via la file). Séquence unique côté hôte.
+- Handshake xone : ANNOUNCE → IDENTIFY ; IDENTIFY → 700 ms → POWER on, LED, rumble stop. Repli xow : pas d'IDENTIFY en 2 s → init quand même. Pas d'AUTHENTICATE ni de numéro de série.
+- `gip_started` (garde-fou 30 s) : premier paquet GIP valide (`RxHandler::gip_started`), plus « données reçues ».
+- Événements GIP d'un client parti (assoc_id ≠) ignorés ; `Host::retain` purge après chaque tour de boucle.
+- STATUS non connecté : log + oubli du handshake ; le client Wi-Fi reste (la manette se dissocie seule).
+- Arrêt : POWER off à toutes les manettes annoncées, 100 ms, puis `Dongle::shutdown` (choix utilisateur : manettes éteintes).
+- Accessoires (client id > 0) : ACK des paquets simples, rien d'autre.
+- LED dongle : clignote = appairage, fixe = manette, sinon éteinte.
 
 ## Pièges
 - Branche `dev/etape-02` (origin), commit `9ac9c91` : non fusionné, à ignorer.
+- `mt76x2u` doit être écarté (`mt76x2u-guard.sh install` + rebranchement) sinon aucune émission ; à intégrer à `install.sh` (étape 06).
 - Ordre au démarrage : `Dongle::new` → `Readers::start` → ensuite seulement des commandes.
 - Jamais `Shared::clients` verrouillé pendant une commande MCU (interblocage).
 - Un seul lecteur par EP IN : `Mt76::wait_response` ne lit plus l'EP après `attach_responses`.
-- `--pair` signale tous les `xdongled` service trouvés.
-- Fichier de capture créé par root : à supprimer avec sudo.
+- File d'événements 64 : ACK perdus si pleine (warn). Les entrées n'y passent pas.
+- `--pair` signale tous les `xdongled` service trouvés. Fichier de capture créé par root.
 - Hérités : `bulk_in` nusb copie le buffer ; control transfers nusb allouent (init) ; rumble ≥ 10 ms ; `evdev::process_ff_upload` panique si mauvais code ; `/dev/bus/usb` root → sudo jusqu'à l'étape 06.
 - Agent : `export PATH=$HOME/.cargo/bin:$PATH`. Commandes de l'utilisateur horodatées : `journalctl --since … _COMM=sudo`.
-- Clippy 1.100 : `chunks_exact(N)` constant → `as_chunks::<N>()` ; `panic!` interdit même en test (`unreachable!` toléré).
+- Clippy 1.100 : `chunks_exact(N)` constant → `as_chunks::<N>()` ; `panic!` interdit même en test (`unreachable!` toléré) ; méthode `next` hors `Iterator` refusée.
 - Cargo 1.100 : n'ajouter une dépendance qu'au lot qui l'utilise.
 
-## En suspens pour l'étape 04
-- **D'abord** : analyser `outputs/` de `pairing-test.sh`. Si échec : analyser avant de coder (`never started talking` → données filtrées ou chiffrement exigé → étape 12 avancée).
-- Brancher GIP sur `Rx::Data { wcid, payload }` (`xdongled::readers`) ; état GIP par client (buffer chunks préalloué) ; nettoyage à la dissociation.
-- Envoi GIP (ACK/handshake) depuis le thread lecteur : `Event` « envoyer » ou émetteur partagé. Choix étape 04.
-- Arrêt : POWER off GIP avant `Dongle::shutdown`.
-- Tests : rejouer la capture réelle.
+## Pour l'étape 05
+- Brancher uinput dans `controllers` (thread WLAN) : `Notice::Input` / `Guide` → `VirtualDevice` du client ; création à `Announce` (VID/PID/version), suppression au départ / STATUS éteint.
+- Partage/DLI : `Identify::has_interface(GUID_SHARE/GUID_DLI)` (étape 09).

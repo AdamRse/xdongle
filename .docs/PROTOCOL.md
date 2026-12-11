@@ -191,7 +191,8 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - Longueur d'en-tête **paire** à l'émission : si impaire, mettre `BIT(7)` sur le dernier octet de longueur et ajouter `0x00`.
 - `options` : `CLIENT_ID[3:0]` (0 = manette, >0 = accessoire) · `ACK BIT(4)` · `INTERNAL BIT(5)` (commande système) · `CHUNK_START BIT(6)` · `CHUNK BIT(7)`.
 - Un buffer WLAN peut contenir plusieurs paquets GIP consécutifs.
-- Séquence émise : compteur 1..255 (0 interdit).
+- Séquence émise : compteur **par adaptateur** 1..255 (0 sauté) ; ACK = séquence du paquet reçu (xone `data_sequence`).
+- Décodage (xone `gip_process_buffer`) : paquets consécutifs tant qu'il reste > 3 o ; `length` > reste → erreur, reste de la trame abandonné (pas de resynchro).
 - Paquet max 58 o (sinon chunks).
 
 ### Commandes
@@ -211,23 +212,32 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 | `0x20` | non | INPUT | ← | voir ci-dessous |
 | `0x4d` | non (ACK) | « extra data » | → | `[07 00]`, requis Elite 2 fw ≥ 5.11 |
 
+- ACK sur le fil : `01 (0x20|client) seq 09` + `00 cmd (0x20|client) len_le16 00 00 remaining_le16` (`remaining` ≠ 0 seulement pour chunks).
 - Répondre ACK à tout paquet reçu avec `ACK` : `hdr(cmd=0x01, options=client|INTERNAL, seq = seq reçu)`, payload `cmd` reçu, `options = client|INTERNAL`, `length = chunk_offset + length` reçus.
 
 ### Chunks (réception)
-- `CHUNK_START` : `chunk_offset` = taille totale → buffer (préalloué par client, ≤ 0xffff ; 4 Kio suffisent pour IDENTIFY, à confirmer).
-- Chunks suivants : copier à `chunk_offset` ; ACK si demandé **ou** dernier chunk non vide.
-- Chunk vide (`length=0`) = fin → dispatcher le paquet complet.
+- `CHUNK_START` : `chunk_offset` = taille totale (≤ 0xffff) → buffer ; données du 1er paquet à l'offset 0. Xdongle : 4 Kio préalloués par client (agrandi une fois si besoin).
+- Chunks suivants (`CHUNK`) : copier à `chunk_offset` ; erreur si commande ≠ ou `offset+len` > total ; ACK (`length` = offset+len, `remaining` = total − ça) si demandé **ou** dernier chunk non vide.
+- Chunk vide (`length=0`) = fin → dispatcher le paquet complet (sans ACK). Chunk vide sans buffer : ignoré.
+
+### IDENTIFY (xone `gip_handle_pkt_identify`)
+- ≥ 32 o : 16 o inconnus + 8 offsets `le16` (commandes, fw, audio, caps out, caps in, **classes @26**, **interfaces @28**, HID). Offsets relatifs à l'octet 16.
+- Classes : `u8 n` puis n × (`le16 len`, ASCII sans NUL), n = 0 ou len = 0 → invalide. Ex. `Windows.Xbox.Input.Gamepad`.
+- Interfaces : `u8 n` puis n × GUID 16 o (ordre `GUID_INIT` : u32/u16/u16 LE + 8 o). Partage `fe d2 dd ec 87 d3 94 42 bd 96 1a 71 2e 3d c7 7d`, DLI `6b e5 f2 87 bb c3 b1 49 82 65 ff ff f3 77 99 ee`.
 
 ### Handshake (xone + xow)
-1. ← ANNOUNCE → mémoriser VID/PID/versions ; → IDENTIFY (requête).
+1. ← ANNOUNCE (28 o exactement) → mémoriser VID/PID/versions ; → IDENTIFY (requête vide `04 20 seq 00`).
 2. ← IDENTIFY (chunké) → interfaces (GUID Partage `ecddd2fe-d387-4294-bd96-1a712e3dc77d`, DLI `87f2e56b-c3bb-49b1-8265-fffff37799ee`).
-3. → POWER on (`0x00`).
+3. (xone : 700 ms après IDENTIFY, « manettes muettes au réveil ») → POWER on (`05 20 seq 01 00`). Xdongle : si pas d'IDENTIFY en 2 s → init quand même (xow).
 4. → LED (`mode 1`, luminosité `0x14`).
 5. → RUMBLE stop (moteurs `0x0f`, durée `0xff`, repeat `0xeb`) : débloque l'envoi d'entrées sur certaines manettes.
 6. (Elite 2 fw ≥ 5.11) → `0x4d [07 00]`.
 7. Créer la manette uinput ; ← INPUT en continu.
 - xow : s'arrête à ANNOUNCE → POWER/LED/série, sans IDENTIFY (fonctionne pour Xbox One). IDENTIFY nécessaire pour Partage/DLI.
-- Déconnexion propre : → POWER off (`0x04`).
+- xone envoie aussi AUTHENTICATE (étape 12) et EXTENDED série `1e 20 seq 01 04` (xow : options `0x30`) : non envoyés par Xdongle.
+- Aucun délai ni renvoi entre paquets (xone, xow).
+- STATUS `BIT(7)` = 0 → manette éteinte (xone retire le client GIP, pas le client Wi-Fi).
+- Déconnexion propre : → POWER off (`05 20 seq 01 04`), à l'arrêt du service.
 
 ### INPUT (`0x20`, ≥ 14 o)
 - `buttons u16` : `BIT(2)` Menu · `3` View · `4` A · `5` B · `6` X · `7` Y · `8` haut · `9` bas · `10` gauche · `11` droite · `12` LB · `13` RB · `14` L3 · `15` R3.
