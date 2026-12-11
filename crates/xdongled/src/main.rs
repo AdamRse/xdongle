@@ -12,6 +12,7 @@ mod probe;
 mod readers;
 mod resume;
 mod service;
+mod stats;
 
 use std::process::ExitCode;
 

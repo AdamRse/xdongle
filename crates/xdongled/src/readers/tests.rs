@@ -25,7 +25,15 @@ fn events_are_forwarded_until_disconnect() {
     m.push_bulk_in(BulkIn::Event, Ok(vec![0; 3]));
     m.push_bulk_in(BulkIn::Event, Ok(button()));
     m.push_bulk_in(BulkIn::Event, Err(UsbError::Disconnected));
-    let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None, &fake()).unwrap();
+    let readers = Readers::start(
+        &m,
+        &dongle.rx_handler(),
+        &tx,
+        None,
+        &fake(),
+        &Arc::default(),
+    )
+    .unwrap();
     assert_eq!(
         rx.recv_timeout(Duration::from_secs(1)),
         Ok(Msg::Dongle(Event::Button))
@@ -80,7 +88,15 @@ fn controller_data_on_the_event_endpoint_reaches_gip() {
     let (tx, rx) = mpsc::sync_channel(8);
     m.push_bulk_in(BulkIn::Event, Ok(data_event(1, ctrl, &unhex(ANNOUNCE))));
     m.push_bulk_in(BulkIn::Event, Err(UsbError::Disconnected));
-    let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None, &fake()).unwrap();
+    let readers = Readers::start(
+        &m,
+        &dongle.rx_handler(),
+        &tx,
+        None,
+        &fake(),
+        &Arc::default(),
+    )
+    .unwrap();
     let msg = rx.recv_timeout(Duration::from_secs(1)).unwrap();
     let Msg::Gip {
         wcid: 1,
@@ -141,19 +157,21 @@ fn the_input_path_does_not_allocate() {
         events: tx,
         capture: None,
         controllers: Arc::clone(&controllers),
+        latency: Arc::default(),
         stop: Arc::new(AtomicBool::new(false)),
     };
     // Warm-up: ANNOUNCE creates the gamepad (allowed to allocate).
     assert!(dispatch(
         &ctx,
         BulkIn::Event,
-        &data_event(1, ctrl, &unhex(ANNOUNCE))
+        &data_event(1, ctrl, &unhex(ANNOUNCE)),
+        Instant::now()
     ));
     assert!(matches!(rx.try_recv(), Ok(Msg::Gip { .. })));
     let frames: Vec<Vec<u8>> = (1..=500).map(|i| data_event(1, ctrl, &input(i))).collect();
     let n = allocations(|| {
         for f in &frames {
-            assert!(dispatch(&ctx, BulkIn::Event, f));
+            assert!(dispatch(&ctx, BulkIn::Event, f, Instant::now()));
         }
     });
     assert_eq!(n, 0, "allocations on the input path");
@@ -163,4 +181,5 @@ fn the_input_path_does_not_allocate() {
         "inputs reached the gamepad"
     );
     assert!(rx.try_recv().is_err(), "inputs send no event");
+    assert_eq!(ctx.latency.snapshot().count, 1 + frames.len() as u64);
 }

@@ -21,6 +21,7 @@ use crate::controllers::Controllers;
 use crate::gamepad::{Backend, Uinput};
 use crate::readers::{Msg, Readers};
 use crate::resume::{self, SuspendWatch};
+use crate::stats::Latency;
 use anyhow::{Context, anyhow};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
@@ -54,6 +55,8 @@ const REAPPEAR_POLL: Duration = Duration::from_millis(500);
 /// full reset and upload works.
 const INIT_ATTEMPTS: u32 = 3;
 const INIT_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Period of the latency summary in the debug log (`-v`).
+const STATS_PERIOD: Duration = Duration::from_secs(300);
 
 /// Exit status when nothing can be done until the user acts (no dongle, no
 /// firmware): systemd must not restart the service (`RestartPreventExitStatus`).
@@ -132,8 +135,17 @@ pub fn run(
         })
         .transpose()?;
 
+    // Kept across re-inits: one summary for the whole run.
+    let latency = Arc::new(Latency::default());
     let result = loop {
-        match run_dongle(firmware_override, channel_scan, &tx, &rx, capture.as_ref()) {
+        match run_dongle(
+            firmware_override,
+            channel_scan,
+            &tx,
+            &rx,
+            capture.as_ref(),
+            &latency,
+        ) {
             Ok(End::Stopped) => break Ok(()),
             Ok(lost) => {
                 if lost == End::Resumed {
@@ -166,6 +178,7 @@ pub fn run(
     if let Some(p) = capture_path {
         log::info!("capture written to {}", p.display());
     }
+    log::info!("{}", latency.snapshot());
     result
 }
 
@@ -175,6 +188,7 @@ fn run_dongle(
     tx: &mpsc::SyncSender<Msg>,
     rx: &Receiver<Msg>,
     capture: Option<&Arc<Capture>>,
+    latency: &Arc<Latency>,
 ) -> anyhow::Result<End> {
     let dongle = pick_dongle()?;
     let data = read_firmware(&dongle, firmware_override)?;
@@ -224,6 +238,7 @@ fn run_dongle(
         tx,
         capture,
         &pads,
+        latency,
     )
     .context("cannot start the USB readers")?;
 
@@ -247,13 +262,22 @@ fn run_dongle(
                 mt.channel().map_or(0, |c| c.index)
             );
             let mut watch = SuspendWatch::new(resume::suspended_total());
+            let mut next_stats = Instant::now() + STATS_PERIOD;
             event_loop(
                 &mut dongle,
                 &mut host,
                 &pads,
                 rx,
                 capture.map(AsRef::as_ref),
-                &mut || watch.resumed(resume::suspended_total()),
+                // Called at least every RESUME_CHECK.
+                &mut || {
+                    let now = Instant::now();
+                    if now >= next_stats {
+                        next_stats = now + STATS_PERIOD;
+                        log::debug!("{}", latency.snapshot());
+                    }
+                    watch.resumed(resume::suspended_total())
+                },
             )
         }
     };

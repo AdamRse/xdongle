@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use xdongle_core::gip::HostEvent;
 use xdongle_core::usb::{BulkIn, UsbError, UsbTransport};
@@ -23,6 +23,7 @@ use xdongle_core::wlan::{Event, Rx, RxHandler};
 use crate::capture::{Capture, Hex};
 use crate::controllers::Controllers;
 use crate::gamepad::Backend;
+use crate::stats::Latency;
 
 /// Read timeout: only bounds how fast a stop request is noticed.
 const READ_TIMEOUT: Duration = Duration::from_secs(1);
@@ -62,6 +63,7 @@ struct Ctx<T: ?Sized, B: Backend> {
     events: SyncSender<Msg>,
     capture: Option<Arc<Capture>>,
     controllers: Arc<Mutex<Controllers<B>>>,
+    latency: Arc<Latency>,
     stop: Arc<AtomicBool>,
 }
 
@@ -74,6 +76,7 @@ impl Readers {
         events: &SyncSender<Msg>,
         capture: Option<&Arc<Capture>>,
         controllers: &Arc<Mutex<Controllers<B>>>,
+        latency: &Arc<Latency>,
     ) -> std::io::Result<Self>
     where
         T: UsbTransport + 'static,
@@ -89,6 +92,7 @@ impl Readers {
                 events: events.clone(),
                 capture: capture.cloned(),
                 controllers: Arc::clone(controllers),
+                latency: Arc::clone(latency),
                 stop: Arc::clone(&stop),
             };
             let name = match ep {
@@ -138,7 +142,7 @@ fn read_loop<T: UsbTransport + ?Sized, B: Backend>(ctx: &Ctx<T, B>, ep: BulkIn) 
             }
         };
         count += 1;
-        if !dispatch(ctx, ep, &buf[..n]) {
+        if !dispatch(ctx, ep, &buf[..n], Instant::now()) {
             break;
         }
     }
@@ -146,11 +150,13 @@ fn read_loop<T: UsbTransport + ?Sized, B: Backend>(ctx: &Ctx<T, B>, ep: BulkIn) 
 }
 
 /// Decode and dispatch one message. Returns `false` when the event loop is
-/// gone. Hot path: must not allocate (checked by the tests).
+/// gone. `received`: end of the USB read, for the latency counters. Hot
+/// path: must not allocate (checked by the tests).
 fn dispatch<T: UsbTransport + ?Sized, B: Backend>(
     ctx: &Ctx<T, B>,
     ep: BulkIn,
     data: &[u8],
+    received: Instant,
 ) -> bool {
     match ctx.handler.handle(data) {
         Ok(Rx::Done) => {}
@@ -169,6 +175,7 @@ fn dispatch<T: UsbTransport + ?Sized, B: Backend>(
                 c.data(wcid, payload);
             }
             gip(ctx, wcid, assoc_id, payload);
+            ctx.latency.record(received.elapsed());
         }
         Err(e) => log::debug!("{ep:?}: {e}: {}", Hex(&data[..data.len().min(64)])),
     }
