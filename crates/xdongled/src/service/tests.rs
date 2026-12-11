@@ -212,3 +212,11 @@ fn wait_stops_on_signal_or_gives_up() {
     );
     assert_eq!(wait_dongle(&rx, Duration::ZERO, || false), Wait::Gone);
 }
+
+#[test]
+fn only_timeouts_are_retried() {
+    assert!(retryable(&Mt76Error::Timeout("x")));
+    assert!(retryable(&Mt76Error::Usb(UsbError::Timeout)));
+    assert!(!retryable(&Mt76Error::Usb(UsbError::Disconnected)));
+    assert!(!retryable(&Mt76Error::Usb(UsbError::PermissionDenied)));
+}

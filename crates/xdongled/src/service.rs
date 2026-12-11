@@ -48,6 +48,13 @@ const RESUME_CHECK: Duration = Duration::from_secs(2);
 const REAPPEAR_TIMEOUT: Duration = Duration::from_secs(10);
 const REAPPEAR_POLL: Duration = Duration::from_millis(500);
 
+/// Initialisation attempts. Seen on hardware: right after the reset of a
+/// running firmware (resume, crash, restart), the first init may time out
+/// (no answer to POWER_SAVING_OP, then a register write stalls); a second
+/// full reset and upload works.
+const INIT_ATTEMPTS: u32 = 3;
+const INIT_RETRY_DELAY: Duration = Duration::from_secs(1);
+
 /// Exit status when nothing can be done until the user acts (no dongle, no
 /// firmware): systemd must not restart the service (`RestartPreventExitStatus`).
 pub const EXIT_UNAVAILABLE: u8 = 69;
@@ -174,16 +181,28 @@ fn run_dongle(
     let fw = Firmware::parse(&data)?;
 
     let mut current = dongle;
-    let mt = mt76::bring_up(
-        |reconnect| {
-            if reconnect {
-                current = wait_reenumeration(&current)?;
+    let mut attempt = 1;
+    let mt = loop {
+        let result = mt76::bring_up(
+            |reconnect| {
+                if reconnect {
+                    current = wait_reenumeration(&current)?;
+                }
+                open(&current, reconnect).map(Arc::new)
+            },
+            &fw,
+        );
+        match result {
+            Ok(mt) => break mt,
+            Err(e) if attempt < INIT_ATTEMPTS && retryable(&e) => {
+                log::warn!("dongle initialisation failed ({e}), trying again");
+                attempt += 1;
+                thread::sleep(INIT_RETRY_DELAY);
+                current = pick_dongle()?;
             }
-            open(&current, reconnect).map(Arc::new)
-        },
-        &fw,
-    )
-    .map_err(explain)?;
+            Err(e) => return Err(explain(e)),
+        }
+    };
 
     if mt.missed_response() {
         log::warn!("the dongle did not answer every command during init; {GUARD_HINT}");
@@ -505,6 +524,11 @@ fn wait_reenumeration(old: &DongleInfo) -> Result<DongleInfo, UsbError> {
         }
         thread::sleep(REENUM_POLL);
     }
+}
+
+/// Init errors worth a new attempt: the chip did not answer in time.
+fn retryable(e: &Mt76Error) -> bool {
+    matches!(e, Mt76Error::Timeout(_) | Mt76Error::Usb(UsbError::Timeout))
 }
 
 /// Turn an init error into a message with a hint for the user.
