@@ -43,7 +43,7 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Appairage d'une manette jamais appairée (bouton) : non testé (manette déjà connue) → à revérifier étape 04.
 - **Validation** : essai 3 de l'étape 02 (LED) + `sudo xdongled --pair` → `controller … connected`, `… is talking` ; capture fournie. ✅ 2026-12-11
 
-## 04 — Protocole GIP 🔄 (code fait, validation matérielle en attente)
+## 04 — Protocole GIP 🔄 (essai 1 raté : données sur EP événements, corrigé ; essai 2 en attente)
 - En-tête varint, chunks (buffer préalloué par client), ACK, plusieurs paquets par trame (PROTOCOL §5) : `gip::{header, receiver}`. ✅
 - Handshake : ANNOUNCE → IDENTIFY → (700 ms) POWER on → LED → rumble stop ; repli sans IDENTIFY (xow) ; POWER off à l'arrêt : `gip::host`. ✅
 - Rapports d'entrée Xbox One, bouton Guide (VIRTUAL_KEY), batterie (STATUS) : `gip::report`, logs dans `xdongled::controllers`. ✅
