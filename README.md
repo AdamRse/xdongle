@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : pas encore utilisable avec une manette. Le dongle s'initialise (étape 02) ; l'appairage arrive à l'étape 03. Voir `.docs/ROADMAP.md`.
+> 🚧 **En développement** : pas encore utilisable avec une manette. Le dongle s'initialise (étape 02, validée sur matériel) ; l'appairage arrive à l'étape 03. Voir `.docs/ROADMAP.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -135,20 +135,16 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-10 : étape 02 codée, validation matérielle « essai 3 » à faire** (correctif LED : le service continue de lire le dongle pendant qu'il tourne).
+**État au 2026-12-10 : étape 02 terminée et validée sur le dongle.** Prochaine : étape 03 (appairage des manettes).
 
-1. Débrancher/rebrancher le dongle (pour partir d'un état propre).
-2. Lancer :
-   ```bash
-   cargo build --release
-   sudo ./target/release/xdongled -v
-   ```
-   Attendu : `firmware running`, puis `dongle ready` ; la LED clignote ~3 s puis **s'éteint** ; l'interface Wi-Fi `wlx…` du dongle disparaît de `ip link`.
-3. `Ctrl+C` → attendu : `dongle stopped`, LED éteinte.
-4. Donner le résultat à l'agent en collant les logs, par exemple :
-   « Validation étape 02 essai 3 : OK / pas OK (décrire la LED), voici les logs : … »
-   - Si tout est OK : l'agent passe l'étape 02 en ✅, puis dire « Tu peux faire l'étape 03 ».
-   - Sinon : l'agent analyse les logs et corrige l'étape 02 avant d'aller plus loin.
+Pour lancer l'étape suivante : dire à l'agent « Tu peux faire l'étape 03 ».
+
+Vérifier que le dongle fonctionne toujours (dongle branché) :
+```bash
+cargo build --release
+sudo ./target/release/xdongled -v
+```
+Attendu : `firmware running`, puis `dongle ready` ; la LED clignote ~3 s puis s'éteint ; `Ctrl+C` → `dongle stopped`.
 
 Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 
