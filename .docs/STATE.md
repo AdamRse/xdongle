@@ -1,12 +1,11 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11. Étape 05 (uinput) **codée, validation matérielle en attente** (`./scripts/uinput-test.sh`, branche `dev/etape-05` fusionnée). Étape 04 validée.
+Dernière mise à jour : 2026-12-11. Étape 05 (uinput) **validée**. Prochaine : 06 (service système).
 Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquement.
 
-## Validation 05 — ⏳
-- Lancer `./scripts/uinput-test.sh` → `outputs/summary.txt` (+ `uinput-service.log`, `uinput-evtest.log`).
-- À vérifier : création, droits du nœud (`uaccess`/`ID_INPUT_JOYSTICK`), **RB au repos** (`evtest --query`, ouvert depuis 04), sens Y (haut = négatif), gâchettes, croix, Guide, valeurs au repos, test en jeu, suppression à l'extinction et à l'arrêt.
-- Si un jeu/Steam refuse la manette : essayer `BUS_VIRTUAL` (xone) au lieu de `BUS_USB`.
+## Validation 05 — ✅ 2026-12-11
+- `uinput-test.sh` : nœud `event16` + `js0`, `ID_INPUT_JOYSTICK`, ACL `uaccess` pour l'utilisateur ; RB relâché au repos (anomalie 04 non reproduite) ; 11 boutons, sticks, gâchettes, croix OK ; suppression extinction/arrêt + recréation OK ; 0 warn.
+- Non testé : jeu réel. Si un jeu/Steam refuse la manette : essayer `BUS_VIRTUAL` (xone).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
 - `xdongle-core` : `usb`, `mt76` (regs, message, mcu, boot, radio, `client` public, `testing::FakeChip`), `wlan` (`rx`, `clients`, `dongle`), `gip` :

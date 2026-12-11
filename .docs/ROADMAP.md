@@ -52,13 +52,14 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Tests unitaires sur trames construites d'après xone/xow + rejeu de trames réelles (IDENTIFY chunké, INPUT, STATUS, Guide). ✅
 - Essai 1 raté : données des manettes sur l'EP événements (`EVT 0x0c`), corrigé.
 - **Validation** : `./scripts/gip-test.sh` → handshake, LED manette fixe, boutons, Guide, batterie, extinction, reconnexion en appairage. ✅ 2026-12-11
-- Ouvert : RB vu enfoncé en permanence (bouton coincé ?) → revérifier étape 05 ; PAIR_REQ d'une manette neuve non testé.
+- RB « enfoncé en permanence » : non reproduit à l'étape 05 (relâché au repos). Ouvert : PAIR_REQ d'une manette neuve non testé.
 
-## 05 — Manette virtuelle uinput 🔄 (code fait, validation matérielle en attente)
+## 05 — Manette virtuelle uinput ✅
 - `xdongled::gamepad` : `VirtualDevice` evdev par manette, VID/PID réels, version = fw majeur.mineur, nom `Microsoft <modèle>`, `BUS_USB`, mapping/plages xpad-xone, seules les valeurs changées écrites (tableau fixe, pas d'allocation). ✅
 - `controllers` : création à l'ANNOUNCE (une seule fois), entrées + Guide ; suppression au STATUS éteint, au changement d'assoc_id, au départ Wi-Fi (`Controllers::retain` depuis la boucle) et à l'arrêt. Trait `Backend` (faux en test). ✅
 - Zone morte : laissée aux jeux (choix utilisateur), `flat 128` déclaré comme xpad.
-- **Validation** : `./scripts/uinput-test.sh` → création, RB au repos (cf. 04), boutons/axes/croix sous `evtest`, test en jeu facultatif, suppression extinction/arrêt. ⏳
+- **Validation** : `./scripts/uinput-test.sh` → création, RB au repos (cf. 04), boutons/axes/croix sous `evtest`, test en jeu facultatif, suppression extinction/arrêt. ✅ 2026-12-11 (test en jeu non fait)
+- Essai 1 raté : script ne trouvait pas le nœud (`Handlers=eventN` en premier champ), corrigé.
 
 ## 06 — Service système 🔲
 - Règle udev : droits sur le dongle (`uaccess` ou groupe dédié) + `/dev/uinput` ; `SYSTEMD_WANTS` au branchement.
