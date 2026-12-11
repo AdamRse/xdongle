@@ -1,12 +1,12 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11. Étape 05 validée ; étape 06 (service système) **codée**, validation matérielle en attente.
+Dernière mise à jour : 2026-12-11. Étape 05 validée ; étape 06 (service système) **validée**. Prochaine : 07 (performance).
 Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquement.
 
-## Validation 06 — 🔄 essai 1 OK (2026-12-12), essai 2 `--warm` en attente
-- Essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre : **OK**. Sandbox sans capacité OK (security 2.9).
-- Défaut : init à chaud (firmware résident) KO à la 1ʳᵉ tentative, systemd relançait (PROTOCOL §2 « Reset ») → retry interne ×3.
-- Essai 2 : `./scripts/service-test.sh --warm` → attendu `service_failures: 0`, `init_retries` ≥ 0.
+## Validation 06 — ✅ 2026-12-12
+- Essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre OK. Sandbox sans capacité OK (security 2.9).
+- Essai 2 `--warm` : 0 échec service ; 1 retry interne (après SIGKILL). Init à chaud : POWER_SAVING_OP (20) toujours sans réponse, sans conséquence.
+- Ouvert : warn « did not answer every command… mt76x2u » trompeur après un reset à chaud (garde installée) ; cause de la 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
 - `xdongle-core` : `usb`, `mt76` (regs, message, mcu, boot, radio, `client` public, `testing::FakeChip`), `wlan` (`rx`, `clients`, `dongle`), `gip` :

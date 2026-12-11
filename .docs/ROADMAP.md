@@ -61,7 +61,7 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - **Validation** : `./scripts/uinput-test.sh` → création, RB au repos (cf. 04), boutons/axes/croix sous `evtest`, test en jeu facultatif, suppression extinction/arrêt. ✅ 2026-12-11 (test en jeu non fait)
 - Essai 1 raté : script ne trouvait pas le nœud (`Handlers=eventN` en premier champ), corrigé.
 
-## 06 — Service système 🔄 (code fait, validation matérielle en attente)
+## 06 — Service système ✅
 - Règle udev `SYSTEMD_WANTS` (pas de changement de droits : service root bridé, choix utilisateur). ✅
 - Unité systemd à la demande, sandbox sans capacité, relance sur erreur (sauf code 69) ; fin seule au débranchement. ✅
 - Appairage sans sudo : socket `/run/xdongle/control` (choix utilisateur). ✅
@@ -69,7 +69,7 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - `scripts/install.sh` / `uninstall.sh` (firmware, garde `mt76x2u` d'office, `/usr/local`). ✅
 - `--probe` : installation + service. ✅
 - **Validation** : `./scripts/service-test.sh` → install, débranchement/rebranchement, `--pair` sans sudo, veille, SIGKILL, arrêt propre. ✅ 2026-12-12 (essai 1).
-- Init à chaud KO à la 1ʳᵉ tentative (relance systemd) → retry interne ×3 ; vérification `service-test.sh --warm`. ⏳
+- Init à chaud KO à la 1ʳᵉ tentative (relance systemd) → retry interne ×3 ; vérifié `service-test.sh --warm` (0 échec). ✅ 2026-12-12
 - Si la sandbox bloque (EPERM sur usbfs/uinput) : retirer `CapabilityBoundingSet=` vide en premier.
 
 ## 07 — Performance 🔲

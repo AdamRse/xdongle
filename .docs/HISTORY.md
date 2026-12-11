@@ -3,6 +3,13 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-12 (étape 06 validée)
+### Validation 06 — 🔄 essai 1 OK (2026-12-12), essai 2 `--warm` en attente
+- Essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre : **OK**. Sandbox sans capacité OK (security 2.9).
+- Défaut : init à chaud (firmware résident) KO à la 1ʳᵉ tentative, systemd relançait (PROTOCOL §2 « Reset ») → retry interne ×3.
+- Essai 2 : `./scripts/service-test.sh --warm` → attendu `service_failures: 0`, `init_retries` ≥ 0.
+
+
 ## Archive STATE 2026-12-12 (étape 06 essai 1)
 ### Validation 06 — ⏳
 - `./scripts/service-test.sh` (utilisateur, sudo demandé) → `outputs/summary.txt` (ok/ko auto, o/n utilisateur) + `service-journal.log`, `service-probe.log`, `service-security.log`, `service-install.log`, `service-pair.log`.
