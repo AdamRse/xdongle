@@ -13,11 +13,13 @@
 //! - [`host`]: host side of the handshake (identify, power, LED…).
 
 pub mod header;
+pub mod host;
 pub mod packet;
 pub mod receiver;
 pub mod report;
 
 pub use header::{Header, HeaderError, Packets};
+pub use host::{Host, HostEvent, Phase};
 pub use packet::{OutPacket, Sequence};
 pub use receiver::{Notice, ReceiveError, Receiver};
 pub use report::{Announce, Battery, Identify, InputReport, Status};
