@@ -25,10 +25,10 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Upload firmware ; firmware déjà présent → reset IVB + ré-upload (méthode xow). ✅ code / ⏳ matériel
 - Init radio complète (PROTOCOL §3), LED, arrêt propre. ✅ code / ⏳ matériel
 - Déconnexion après load IVB → ré-énumération (même port) + réouverture (`mt76::bring_up`). ✅ code / ⏳ matériel
-- `xdongled` sans option = service : init, LED clignote 3 s puis éteinte, attente Ctrl+C/SIGTERM, arrêt propre. ✅
+- `xdongled` sans option = service : init, attente Ctrl+C/SIGTERM, arrêt propre. ✅
 - Repli prêt : `scripts/mt76x2u-guard.sh install|remove|status` (alias modprobe ciblé 02e6/02fe, méthode xow). ✅
 - Tests : séquences USB comparées à un faux chip (`mt76::testing::FakeChip`). ✅
-- **Validation** : `sudo xdongled -v` → `dongle ready`, LED clignote 3 s, `wlx…` disparue ; Ctrl+C → `dongle stopped`. ⏳ utilisateur
+- **Validation** : `sudo xdongled -v` → `dongle ready`, `wlx…` disparue ; Ctrl+C → `dongle stopped`. ⏳ utilisateur
 
 ## 03 — Appairage et association Wi-Fi 🔄 (code fait, validation matérielle en attente)
 - Threads de lecture EP `0x84`/`0x85` (`xdongled::readers`), buffer unique par thread, décodage via `wlan::RxHandler`. ✅ (1 transfert en vol par EP : suffisant ? à voir étape 07)

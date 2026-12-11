@@ -48,7 +48,7 @@
 - Threads (pas d'async runtime) :
   - 1 thread lecture EP 5 IN (événements MCU / réponses commandes) et 1 thread lecture EP 4 IN (paquets WLAN) : `xdongled::readers`, décodage `wlan::RxHandler` (sans allocation). Réponses MCU → `mt76::ResponseSignal` ; événements → file bornée (`sync_channel` 64) ; données manettes → (étape 04) GIP.
   - 1 thread signaux (`signal-hook`) : `SIGINT`/`SIGTERM` = arrêt, `SIGUSR1` = appairage → même file.
-  - Thread principal = boucle d'événements : possède `wlan::Dongle` (donc `Mt76`), exécute événements et minuteries (appairage 60 s, rotation canal 2 s, garde-fou 30 s, LED « prêt » 3 s) un par un (équivalent `event_wq` ordonné de xone).
+  - Thread principal = boucle d'événements : possède `wlan::Dongle` (donc `Mt76`), exécute événements et minuteries (appairage 60 s, rotation canal 2 s, garde-fou 30 s) un par un (équivalent `event_wq` ordonné de xone).
   - (étape 05+) 1 thread par manette pour le retour de force uinput.
   - Écritures USB EP 4 OUT sérialisées (mutex dans `NusbTransport`).
   - Règle : ne jamais garder le verrou de la table de clients pendant une commande MCU (attente d'une réponse livrée par un lecteur).
