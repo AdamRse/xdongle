@@ -2,9 +2,12 @@
 //!
 //! Decodes the packets ([`Receiver`]), logs what controllers do and hands
 //! what needs an answer or a timer to the event loop as [`HostEvent`]s
-//! (sent there by [`xdongle_core::gip::Host`]). All buffers are allocated
-//! once, when the reader starts: input reports never allocate.
+//! (sent there by [`xdongle_core::gip::Host`]). Each announced controller
+//! gets a virtual gamepad ([`Gamepad`]), removed when it turns off or leaves.
+//! All buffers are allocated once, when the reader starts (the gamepad when
+//! the controller announces itself): input reports never allocate.
 
+use crate::gamepad::{self, Backend, Gamepad};
 use xdongle_core::gip::report::Buttons;
 use xdongle_core::gip::{
     Battery, HostEvent, Identify, InputReport, Notice, ReceiveError, Receiver,
@@ -13,28 +16,24 @@ use xdongle_core::mt76::client::MAX_WCID;
 use xdongle_core::mt76::radio::MacFmt;
 
 /// Reception state of one client.
-struct Slot {
+struct Slot<P> {
     assoc_id: u32,
     rx: Receiver,
     input: InputReport,
     guide: bool,
     battery: Option<Battery>,
+    pad: Option<Gamepad<P>>,
 }
 
 /// Reception state of every client.
-pub struct Controllers {
-    slots: Vec<Slot>,
+pub struct Controllers<B: Backend> {
+    slots: Vec<Slot<B::Pad>>,
+    backend: B,
 }
 
-impl Default for Controllers {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Controllers {
-    /// Allocate the state of every client.
-    pub fn new() -> Self {
+impl<B: Backend> Controllers<B> {
+    /// Allocate the state of every client; gamepads come from `backend`.
+    pub fn new(backend: B) -> Self {
         Self {
             slots: (0..MAX_WCID)
                 .map(|_| Slot {
@@ -43,9 +42,29 @@ impl Controllers {
                     input: InputReport::default(),
                     guide: false,
                     battery: None,
+                    pad: None,
                 })
                 .collect(),
+            backend,
         }
+    }
+
+    /// Remove the gamepads of the clients that left: `current(wcid)` is the
+    /// association id of client `wcid` now (0 if none).
+    pub fn retain(&mut self, current: impl Fn(u8) -> u32) {
+        for (wcid, slot) in (1..=MAX_WCID).zip(&mut self.slots) {
+            if slot.pad.is_some() && current(wcid) != slot.assoc_id {
+                slot.pad = None;
+                log::info!("client {wcid}: gone, gamepad removed");
+            }
+        }
+    }
+
+    /// Whether client `wcid` has a gamepad.
+    #[cfg(test)]
+    pub fn pad(&self, wcid: u8) -> Option<&B::Pad> {
+        let slot = self.slots.get(usize::from(wcid).checked_sub(1)?)?;
+        slot.pad.as_ref().map(Gamepad::pad)
     }
 
     /// Process a data frame body of client `wcid` (association
@@ -58,9 +77,10 @@ impl Controllers {
         payload: &[u8],
         emit: &mut impl FnMut(HostEvent),
     ) -> Result<usize, ReceiveError> {
+        let Self { slots, backend } = self;
         let Some(slot) = usize::from(wcid)
             .checked_sub(1)
-            .and_then(|i| self.slots.get_mut(i))
+            .and_then(|i| slots.get_mut(i))
         else {
             return Ok(0);
         };
@@ -71,12 +91,16 @@ impl Controllers {
             slot.input = InputReport::default();
             slot.guide = false;
             slot.battery = None;
+            if slot.pad.take().is_some() {
+                log::info!("client {wcid}: replaced, gamepad removed");
+            }
         }
         let Slot {
             rx,
             input,
             guide,
             battery,
+            pad,
             ..
         } = slot;
         rx.process(payload, &mut |n| match n {
@@ -93,6 +117,18 @@ impl Controllers {
                     a.firmware[2],
                     a.firmware[3]
                 );
+                if pad.is_none() {
+                    match backend.create(&a) {
+                        Ok(p) => {
+                            *pad = Some(Gamepad::new(p));
+                            log::info!("client {wcid}: gamepad \"{}\" created", gamepad::name(&a));
+                        }
+                        Err(e) => log::warn!(
+                            "client {wcid}: cannot create the gamepad: {e} \
+                             (is /dev/uinput writable? run as root)"
+                        ),
+                    }
+                }
                 emit(HostEvent::Announce(a));
             }
             Notice::Identify(d) => match Identify::parse(d) {
@@ -111,6 +147,9 @@ impl Controllers {
             Notice::Status(s) => {
                 if !s.connected {
                     log::info!("client {wcid}: controller turned off");
+                    if pad.take().is_some() {
+                        log::info!("client {wcid}: gamepad removed");
+                    }
                     emit(HostEvent::PoweredOff);
                 } else if *battery != Some(s.battery) {
                     *battery = Some(s.battery);
@@ -118,6 +157,12 @@ impl Controllers {
                 }
             }
             Notice::Guide(down) => {
+                if let Some(p) = pad
+                    && let Err(e) = p.guide(down)
+                {
+                    log::warn!("client {wcid}: gamepad write failed, removed: {e}");
+                    *pad = None;
+                }
                 if *guide != down {
                     *guide = down;
                     log::debug!(
@@ -132,6 +177,12 @@ impl Controllers {
                 }
                 log::trace!("client {wcid}: {r:?}");
                 *input = r;
+                if let Some(p) = pad
+                    && let Err(e) = p.input(&r)
+                {
+                    log::warn!("client {wcid}: gamepad write failed, removed: {e}");
+                    *pad = None;
+                }
             }
             Notice::Other { header, data } => log::debug!(
                 "client {wcid}: GIP command {:#04x} options {:#04x} ({} bytes) ignored",

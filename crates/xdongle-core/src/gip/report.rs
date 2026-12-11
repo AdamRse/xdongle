@@ -57,7 +57,7 @@ impl Announce {
             0x02ea => "Xbox One S Controller",
             0x0b12 | 0x0b13 => "Xbox Series X|S Controller",
             0x0b00 | 0x0b05 | 0x0b22 => "Xbox Elite Series 2 Controller",
-            _ => "Xbox controller",
+            _ => "Xbox Controller",
         }
     }
 }

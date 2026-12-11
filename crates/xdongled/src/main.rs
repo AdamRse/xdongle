@@ -3,6 +3,7 @@
 mod capture;
 mod cli;
 mod controllers;
+mod gamepad;
 mod pair;
 mod probe;
 mod readers;

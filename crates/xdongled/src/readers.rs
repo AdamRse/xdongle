@@ -22,6 +22,7 @@ use xdongle_core::wlan::{Event, Rx, RxHandler};
 
 use crate::capture::{Capture, Hex};
 use crate::controllers::Controllers;
+use crate::gamepad::Backend;
 
 /// Read timeout: only bounds how fast a stop request is noticed.
 const READ_TIMEOUT: Duration = Duration::from_secs(1);
@@ -53,37 +54,39 @@ pub struct Readers {
 }
 
 /// What a reader thread needs.
-struct Ctx<T: ?Sized> {
+struct Ctx<T: ?Sized, B: Backend> {
     usb: Arc<T>,
     handler: RxHandler,
     events: SyncSender<Msg>,
     capture: Option<Arc<Capture>>,
-    controllers: Arc<Mutex<Controllers>>,
+    controllers: Arc<Mutex<Controllers<B>>>,
     stop: Arc<AtomicBool>,
 }
 
 impl Readers {
     /// Start one reader thread per IN endpoint. Nothing else may read these
     /// endpoints from now on.
-    pub fn start<T>(
+    pub fn start<T, B>(
         usb: &Arc<T>,
         handler: &RxHandler,
         events: &SyncSender<Msg>,
         capture: Option<&Arc<Capture>>,
+        controllers: &Arc<Mutex<Controllers<B>>>,
     ) -> std::io::Result<Self>
     where
         T: UsbTransport + 'static,
+        B: Backend + Send + 'static,
+        B::Pad: Send,
     {
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::with_capacity(2);
-        let controllers = Arc::new(Mutex::new(Controllers::new()));
         for ep in [BulkIn::Event, BulkIn::Wlan] {
             let ctx = Ctx {
                 usb: Arc::clone(usb),
                 handler: handler.clone(),
                 events: events.clone(),
                 capture: capture.cloned(),
-                controllers: Arc::clone(&controllers),
+                controllers: Arc::clone(controllers),
                 stop: Arc::clone(&stop),
             };
             let name = match ep {
@@ -114,7 +117,7 @@ impl Readers {
 
 /// Read and dispatch until stopped. Returns the number of messages read.
 /// The buffer is allocated once: no allocation in the loop.
-fn read_loop<T: UsbTransport + ?Sized>(ctx: &Ctx<T>, ep: BulkIn) -> u64 {
+fn read_loop<T: UsbTransport + ?Sized, B: Backend>(ctx: &Ctx<T, B>, ep: BulkIn) -> u64 {
     let mut count = 0u64;
     let mut buf = vec![0u8; ep.transfer_len()];
     while !ctx.stop.load(Ordering::Relaxed) {
@@ -159,7 +162,12 @@ fn read_loop<T: UsbTransport + ?Sized>(ctx: &Ctx<T>, ep: BulkIn) -> u64 {
 }
 
 /// Hand a client's data to the GIP reception.
-fn gip<T: UsbTransport + ?Sized>(ctx: &Ctx<T>, wcid: u8, assoc_id: u32, payload: &[u8]) {
+fn gip<T: UsbTransport + ?Sized, B: Backend>(
+    ctx: &Ctx<T, B>,
+    wcid: u8,
+    assoc_id: u32,
+    payload: &[u8],
+) {
     let mut emit = |event| {
         let msg = Msg::Gip {
             wcid,
@@ -194,6 +202,12 @@ mod tests {
     use xdongle_core::usb::mock::MockTransport;
     use xdongle_core::wlan::Dongle;
 
+    use crate::gamepad::testing::FakeBackend;
+
+    fn fake() -> Arc<Mutex<Controllers<FakeBackend>>> {
+        Arc::new(Mutex::new(Controllers::new(FakeBackend::default())))
+    }
+
     /// Button event message (CPU_RX port, event 0x04).
     fn button() -> Vec<u8> {
         let mut m = ((1u32 << 27) | (4 << 20)).to_le_bytes().to_vec();
@@ -209,7 +223,7 @@ mod tests {
         m.push_bulk_in(BulkIn::Event, Ok(vec![0; 3]));
         m.push_bulk_in(BulkIn::Event, Ok(button()));
         m.push_bulk_in(BulkIn::Event, Err(UsbError::Disconnected));
-        let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None).unwrap();
+        let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None, &fake()).unwrap();
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(1)),
             Ok(Msg::Dongle(Event::Button))
@@ -264,7 +278,7 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel(8);
         m.push_bulk_in(BulkIn::Event, Ok(data_event(1, ctrl, &unhex(ANNOUNCE))));
         m.push_bulk_in(BulkIn::Event, Err(UsbError::Disconnected));
-        let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None).unwrap();
+        let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None, &fake()).unwrap();
         let msg = rx.recv_timeout(Duration::from_secs(1)).unwrap();
         let Msg::Gip {
             wcid: 1,

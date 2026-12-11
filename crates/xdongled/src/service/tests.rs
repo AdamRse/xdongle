@@ -4,6 +4,12 @@ use std::sync::mpsc::SyncSender;
 use xdongle_core::mt76::Mt76;
 use xdongle_core::usb::mock::{MockTransport, Op};
 
+use crate::gamepad::testing::FakeBackend;
+
+fn pads() -> Mutex<Controllers<FakeBackend>> {
+    Mutex::new(Controllers::new(FakeBackend::default()))
+}
+
 /// Dongle on a mock whose MCU never answers (commands time out once,
 /// then stop waiting).
 fn mock_dongle() -> (Arc<MockTransport>, Dongle<Arc<MockTransport>>) {
@@ -38,7 +44,7 @@ fn loop_pairs_on_sigusr1_and_stops_on_sigterm() {
     let (tx, rx) = mpsc::sync_channel(8);
     send(&tx, &[Msg::Signal(SIGUSR1), Msg::Signal(SIGTERM)]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
         End::Stopped
     );
     assert!(dongle.is_pairing());
@@ -52,7 +58,7 @@ fn loop_ends_when_unplugged() {
     let (tx, rx) = mpsc::sync_channel(8);
     send(&tx, &[Msg::Disconnected]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
         End::Unplugged
     );
 
@@ -60,7 +66,7 @@ fn loop_ends_when_unplugged() {
     m.push_bulk_out_error(UsbError::Disconnected);
     send(&tx, &[Msg::Dongle(Event::Button)]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
         End::Unplugged
     );
 }
@@ -72,7 +78,7 @@ fn loop_survives_command_errors() {
     m.push_bulk_out_error(UsbError::Stall);
     send(&tx, &[Msg::Dongle(Event::Button), Msg::Signal(SIGINT)]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
         End::Stopped
     );
 }
@@ -105,7 +111,10 @@ fn gip_events_of_unknown_clients_are_dropped() {
             Msg::Signal(SIGTERM),
         ],
     );
-    assert_eq!(event_loop(&mut dongle, &mut host, &rx, None), End::Stopped);
+    assert_eq!(
+        event_loop(&mut dongle, &mut host, &pads(), &rx, None),
+        End::Stopped
+    );
     assert!(m.take_ops().is_empty());
     assert_eq!(host.next_deadline(), None);
 }

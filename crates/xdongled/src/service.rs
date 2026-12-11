@@ -5,18 +5,21 @@
 //! one, which owns the dongle and runs events and timers one at a time.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::capture::Capture;
+use crate::controllers::Controllers;
+use crate::gamepad::{Backend, Uinput};
 use crate::readers::{Msg, Readers};
 use anyhow::{Context, anyhow};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
 use xdongle_core::firmware::{self, Firmware};
 use xdongle_core::gip::{Host, HostEvent, OutPacket};
+use xdongle_core::mt76::client::MAX_WCID;
 use xdongle_core::mt76::{self, Mt76Error, radio::MacFmt};
 use xdongle_core::usb::{self, DongleInfo, NusbTransport, UsbError, UsbTransport};
 use xdongle_core::wlan::{Dongle, Event};
@@ -125,8 +128,17 @@ fn run_dongle(
     if !channel_scan {
         log::info!("channel scan while pairing disabled");
     }
-    let readers = Readers::start(dongle.mt76().transport(), &dongle.rx_handler(), tx, capture)
-        .context("cannot start the USB readers")?;
+    // Gamepads live with the readers; the loop removes those of departed
+    // clients. All are removed when the readers stop.
+    let pads = Arc::new(Mutex::new(Controllers::new(Uinput)));
+    let readers = Readers::start(
+        dongle.mt76().transport(),
+        &dongle.rx_handler(),
+        tx,
+        capture,
+        &pads,
+    )
+    .context("cannot start the USB readers")?;
 
     if let Some(c) = capture {
         let mt = dongle.mt76();
@@ -147,7 +159,13 @@ fn run_dongle(
                 MacFmt(&mt.address()),
                 mt.channel().map_or(0, |c| c.index)
             );
-            event_loop(&mut dongle, &mut host, rx, capture.map(AsRef::as_ref))
+            event_loop(
+                &mut dongle,
+                &mut host,
+                &pads,
+                rx,
+                capture.map(AsRef::as_ref),
+            )
         }
     };
 
@@ -179,9 +197,10 @@ fn run_dongle(
 }
 
 /// Run events and timers until a stop signal or the dongle disappears.
-fn event_loop<T: UsbTransport>(
+fn event_loop<T: UsbTransport, B: Backend>(
     dongle: &mut Dongle<T>,
     host: &mut Host,
+    pads: &Mutex<Controllers<B>>,
     rx: &Receiver<Msg>,
     capture: Option<&Capture>,
 ) -> End {
@@ -248,6 +267,12 @@ fn event_loop<T: UsbTransport>(
             return end;
         }
         host.retain(|w, a| dongle.assoc_id(w) == a);
+        // Read the clients first: never hold both locks.
+        let current: [u32; MAX_WCID as usize] =
+            std::array::from_fn(|i| u8::try_from(i + 1).map_or(0, |w| dongle.assoc_id(w)));
+        pads.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|w| current.get(usize::from(w) - 1).copied().unwrap_or(0));
         let (ready, result) = sending(dongle, |send| {
             host.tick(Instant::now(), &mut |w, p| send(w, p))
         });
