@@ -155,39 +155,29 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-11 : étape 03 codée ; l'appairage d'une manette ne marche pas encore** (la manette n'est jamais vue). Des diagnostics ont été ajoutés : il faut refaire un essai et transmettre les logs.
+**État au 2026-12-11 : étape 03 codée ; l'appairage d'une manette ne marche pas encore** (la manette n'est jamais vue). Un script fait tout l'essai et range les résultats dans `outputs/` (dossier ignoré par git).
 
 1. Mettre à jour et compiler :
    ```bash
    git switch main && git pull
    cargo build --release
    ```
-2. **Essai A (réglage par défaut)** — terminal 1 :
+2. Lancer l'essai (un seul terminal, suivre les consignes affichées) :
    ```bash
-   sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt 2>&1 | tee ~/xdongle-essai-a.txt
+   sudo ./scripts/pairing-test.sh
    ```
-   Attendu : `dongle ready`, LED du dongle éteinte.
-3. Terminal 2 : `sudo ./target/release/xdongled --pair`, puis tout de suite maintenir le petit bouton d'appairage de la manette (sur la tranche) jusqu'au clignotement **rapide** du logo. Garder la manette à moins d'un mètre.
-4. Pendant que le dongle clignote, dans le terminal 2 (vérifie que le dongle émet bien sa « balise » radio, via la carte Wi-Fi interne du PC) :
-   ```bash
-   sudo iw dev wlp2s0 scan | grep -i -B2 -A12 "62:45:b4:f2:8d:fc"
-   ```
-   Attendu : un bloc `BSS 62:45:b4:f2:8d:fc` (avec une fréquence en MHz). Rien du tout = le dongle n'émet pas. (Si `wlp2s0` n'existe pas : `iw dev` donne le nom de la carte.)
-5. Attendre la fin des 60 s, puis `Ctrl+C` dans le terminal 1.
-6. **Essai B (canal fixe)** : comme les points 2 à 5, mais en lançant le service avec :
-   ```bash
-   sudo ./target/release/xdongled -v --no-pair-scan --capture ~/xdongle-capture.txt 2>&1 | tee ~/xdongle-essai-b.txt
-   ```
-7. Envoyer à l'agent : les fichiers `~/xdongle-essai-a.txt` et `~/xdongle-essai-b.txt` (complets, **depuis le début** : les lignes de démarrage comptent), le résultat du point 4 pour chaque essai, et ce qu'ont fait la LED du dongle et le logo de la manette.
-   - Si un essai réussit (`controller … connected`) : l'agent passe l'étape 03 en ✅ et garde le bon réglage.
-   - Sinon : l'agent analyse les logs avant d'aller plus loin.
+   Le script fait deux essais : **a** (réglage par défaut) puis **b** (canal fixe). Pour chacun : il demande d'éteindre la manette puis d'appuyer sur Entrée, démarre le dongle, lance l'appairage, puis affiche **PAIRING ON**. À ce moment-là : allumer la manette et **maintenir son petit bouton d'appairage** (sur la tranche, à côté du port USB) jusqu'à ce que le logo clignote **vite**. Manette à moins d'un mètre du dongle.
+   Le script vérifie aussi, avec la carte Wi-Fi du PC, que le dongle émet bien (ligne `beacon of the dongle seen` / `NOT seen`).
+3. Dire à l'agent « résultats dans outputs » et décrire ce qu'ont fait la LED du dongle et le logo de la manette pendant chaque essai.
+   - Si un essai réussit (`controller connected`) : l'agent passe l'étape 03 en ✅ et garde le bon réglage.
+   - Sinon : l'agent analyse les fichiers avant d'aller plus loin.
 
 Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`).
+- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`, `pairing-test.sh`).
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état).
 
 ## Licence

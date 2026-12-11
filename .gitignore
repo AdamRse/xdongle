@@ -3,3 +3,4 @@
 /firmware/
 *.bin
 *.cab
+outputs/
