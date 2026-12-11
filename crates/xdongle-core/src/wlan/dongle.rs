@@ -223,7 +223,6 @@ pub struct Dongle<T: UsbTransport> {
     pairing_until: Option<Instant>,
     next_scan: Option<Instant>,
     scan_index: usize,
-    ready_blink_until: Option<Instant>,
 }
 
 impl<T: UsbTransport> Dongle<T> {
@@ -246,7 +245,6 @@ impl<T: UsbTransport> Dongle<T> {
             pairing_until: None,
             next_scan: None,
             scan_index: 0,
-            ready_blink_until: None,
         }
     }
 
@@ -272,12 +270,10 @@ impl<T: UsbTransport> Dongle<T> {
         self.shared.clients().len()
     }
 
-    /// Blink the LED for `duration` to signal "ready", unless something
-    /// else drives the LED meanwhile.
-    pub fn start_ready_blink(&mut self, now: Instant, duration: Duration) -> Result<()> {
-        self.mt.set_led_mode(LedMode::Blink)?;
-        self.ready_blink_until = Some(now + duration);
-        Ok(())
+    /// Put the LED in its idle state (off: no client yet). Called once the
+    /// readers run; the LED only blinks while pairing.
+    pub fn start(&mut self) -> Result<()> {
+        self.mt.set_led_mode(self.idle_led())
     }
 
     /// LED when not pairing.
@@ -335,7 +331,6 @@ impl<T: UsbTransport> Dongle<T> {
             self.idle_led()
         };
         self.mt.set_led_mode(led)?;
-        self.ready_blink_until = None;
         self.pairing = enable;
         self.shared.pairing.store(enable, Ordering::Relaxed);
         if enable {
@@ -396,7 +391,6 @@ impl<T: UsbTransport> Dongle<T> {
         }
         log::info!("controller {} connected (client {wcid})", MacFmt(&address));
         if !self.pairing {
-            self.ready_blink_until = None;
             self.mt.set_led_mode(LedMode::On)?;
         }
         Ok(())
@@ -406,7 +400,7 @@ impl<T: UsbTransport> Dongle<T> {
     /// (xone `xone_dongle_free_client`).
     fn free_client(&mut self, wcid: u8) -> Result<()> {
         let removed = self.mt.remove_client(wcid);
-        if self.client_count() == 0 && !self.pairing && self.ready_blink_until.is_none() {
+        if self.client_count() == 0 && !self.pairing {
             self.mt.set_led_mode(LedMode::Off)?;
         }
         removed
@@ -421,25 +415,14 @@ impl<T: UsbTransport> Dongle<T> {
             .filter(|(_, c)| !c.gip_started)
             .map(|(_, c)| c.associated_at + HANDSHAKE_TIMEOUT)
             .min();
-        [
-            self.pairing_until,
-            self.next_scan,
-            self.ready_blink_until,
-            handshake,
-        ]
-        .into_iter()
-        .flatten()
-        .min()
+        [self.pairing_until, self.next_scan, handshake]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Run the timers that are due.
     pub fn tick(&mut self, now: Instant) -> Result<()> {
-        if self.ready_blink_until.is_some_and(|t| now >= t) {
-            self.ready_blink_until = None;
-            if !self.pairing {
-                self.mt.set_led_mode(self.idle_led())?;
-            }
-        }
         if self.pairing_until.is_some_and(|t| now >= t) {
             log::info!(
                 "no controller paired within {} s",
@@ -815,26 +798,11 @@ mod tests {
     }
 
     #[test]
-    fn ready_blink_then_idle_led() {
+    fn start_turns_the_led_off() {
         let mut s = setup();
-        let t0 = Instant::now();
-        s.dongle
-            .start_ready_blink(t0, Duration::from_secs(3))
-            .unwrap();
-        assert_eq!(s.dongle.next_deadline(), Some(t0 + Duration::from_secs(3)));
-        s.dongle.tick(t0 + Duration::from_secs(3)).unwrap();
-        assert_eq!(
-            leds(&commands(&s.chip)),
-            [LedMode::Blink as u8, LedMode::Off as u8]
-        );
-        // Pairing during the ready blink takes over the LED.
-        s.dongle
-            .start_ready_blink(t0, Duration::from_secs(3))
-            .unwrap();
-        s.dongle.handle(Event::PairCommand, t0).unwrap();
-        commands(&s.chip);
-        s.dongle.tick(t0 + Duration::from_secs(3)).unwrap();
-        assert!(leds(&commands(&s.chip)).is_empty());
+        s.dongle.start().unwrap();
+        assert_eq!(leds(&commands(&s.chip)), [LedMode::Off as u8]);
+        assert_eq!(s.dongle.next_deadline(), None);
     }
 
     #[test]

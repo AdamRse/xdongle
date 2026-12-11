@@ -20,8 +20,6 @@ use xdongle_core::mt76::{self, Mt76Error, radio::MacFmt};
 use xdongle_core::usb::{self, DongleInfo, NusbTransport, UsbError, UsbTransport};
 use xdongle_core::wlan::{Dongle, Event};
 
-/// LED blink signalling "dongle ready".
-const READY_BLINK: Duration = Duration::from_secs(3);
 /// Time left to the MCU to run the shutdown commands.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(200);
 /// Maximum wait for the dongle to come back after the firmware start.
@@ -126,7 +124,7 @@ fn run_dongle(
             mt.channel().map_or(0, |c| c.index)
         ));
     }
-    let end = match step(dongle.start_ready_blink(Instant::now(), READY_BLINK)) {
+    let end = match step(dongle.start()) {
         Some(end) => end,
         None => {
             let mt = dongle.mt76();
@@ -327,7 +325,7 @@ mod tests {
         let mt = Mt76::new(Arc::clone(&m));
         let mut dongle = Dongle::new(mt);
         // Use up the single response timeout before the test starts.
-        let _ = dongle.start_ready_blink(Instant::now(), Duration::ZERO);
+        let _ = dongle.start();
         m.take_ops();
         (m, dongle)
     }
