@@ -1,4 +1,5 @@
 use super::*;
+use crate::gamepad::testing::FakeBackend;
 use xdongle_core::gip::report::button;
 use xdongle_core::gip::{OutPacket, cmd, opt};
 
@@ -16,7 +17,7 @@ fn announce() -> Vec<u8> {
     d
 }
 
-fn run(c: &mut Controllers, wcid: u8, assoc: u32, frame: &[u8]) -> Vec<HostEvent> {
+fn run(c: &mut Controllers<FakeBackend>, wcid: u8, assoc: u32, frame: &[u8]) -> Vec<HostEvent> {
     let mut ev = Vec::new();
     c.process(wcid, assoc, frame, &mut |e| ev.push(e)).unwrap();
     ev
@@ -24,7 +25,7 @@ fn run(c: &mut Controllers, wcid: u8, assoc: u32, frame: &[u8]) -> Vec<HostEvent
 
 #[test]
 fn announce_and_status() {
-    let mut c = Controllers::new();
+    let mut c = Controllers::new(FakeBackend::default());
     let frame = pkt(cmd::ANNOUNCE, opt::INTERNAL | opt::ACK, 1, &announce());
     let ev = run(&mut c, 2, 1, &frame);
     assert_eq!(ev.len(), 2);
@@ -49,7 +50,7 @@ fn announce_and_status() {
 
 #[test]
 fn inputs_produce_no_event() {
-    let mut c = Controllers::new();
+    let mut c = Controllers::new(FakeBackend::default());
     let mut input = vec![0u8; 14];
     input[0] = 0x10;
     let ev = run(&mut c, 1, 1, &pkt(cmd::INPUT, 0, 1, &input));
@@ -62,7 +63,7 @@ fn inputs_produce_no_event() {
 
 #[test]
 fn bad_wcid_and_errors() {
-    let mut c = Controllers::new();
+    let mut c = Controllers::new(FakeBackend::default());
     let frame = pkt(cmd::INPUT, 0, 1, &[0; 14]);
     assert_eq!(c.process(0, 1, &frame, &mut |_| {}), Ok(0));
     assert_eq!(c.process(17, 1, &frame, &mut |_| {}), Ok(0));
@@ -98,7 +99,7 @@ fn unhex(s: &str) -> Vec<u8> {
 
 #[test]
 fn replays_the_real_capture() {
-    let mut c = Controllers::new();
+    let mut c = Controllers::new(FakeBackend::default());
     let mut ev = Vec::new();
     for f in REAL {
         let n = c.process(1, 1, &unhex(f), &mut |e| ev.push(e)).unwrap();
@@ -132,4 +133,89 @@ fn replays_the_real_capture() {
         Some("batteries high")
     );
     assert!(!s.guide);
+}
+
+fn announce_frame(seq: u8) -> Vec<u8> {
+    pkt(cmd::ANNOUNCE, opt::INTERNAL | opt::ACK, seq, &announce())
+}
+
+fn input_frame(seq: u8, buttons: u16) -> Vec<u8> {
+    let mut d = vec![0; 14];
+    d[..2].copy_from_slice(&buttons.to_le_bytes());
+    pkt(cmd::INPUT, 0, seq, &d)
+}
+
+const KEY: u16 = 0x01;
+const BTN_SOUTH: u16 = 0x130;
+const BTN_MODE: u16 = 0x13c;
+
+#[test]
+fn announce_creates_one_gamepad_fed_by_inputs() {
+    let mut c = Controllers::new(FakeBackend::default());
+    assert!(c.pad(1).is_none());
+    run(&mut c, 1, 1, &announce_frame(1));
+    run(&mut c, 1, 1, &announce_frame(2));
+    assert_eq!(c.backend.created, 1);
+    assert_eq!(
+        c.pad(1).map(|p| p.name.as_str()),
+        Some("Microsoft Xbox One S Controller")
+    );
+
+    // Each state arrives three times: one write only.
+    for seq in 3..6 {
+        run(&mut c, 1, 1, &input_frame(seq, button::A));
+    }
+    run(
+        &mut c,
+        1,
+        1,
+        &pkt(cmd::VIRTUAL_KEY, opt::INTERNAL, 6, &[1, 0x5b]),
+    );
+    let pad = c.pad(1).unwrap();
+    assert_eq!(
+        pad.emitted,
+        [vec![(KEY, BTN_SOUTH, 1)], vec![(KEY, BTN_MODE, 1)]]
+    );
+}
+
+#[test]
+fn gamepad_removed_when_turned_off_or_replaced() {
+    let mut c = Controllers::new(FakeBackend::default());
+    run(&mut c, 1, 1, &announce_frame(1));
+    run(
+        &mut c,
+        1,
+        1,
+        &pkt(cmd::STATUS, opt::INTERNAL, 2, &[0x06, 0, 0, 0]),
+    );
+    assert!(c.pad(1).is_none());
+
+    run(&mut c, 1, 1, &announce_frame(3));
+    assert!(c.pad(1).is_some());
+    // Another controller in the same slot: the old gamepad goes away.
+    run(&mut c, 1, 2, &input_frame(1, 0));
+    assert!(c.pad(1).is_none());
+    assert_eq!(c.backend.created, 2);
+}
+
+#[test]
+fn retain_removes_departed_clients() {
+    let mut c = Controllers::new(FakeBackend::default());
+    run(&mut c, 1, 1, &announce_frame(1));
+    run(&mut c, 3, 7, &announce_frame(1));
+    c.retain(|w| if w == 3 { 7 } else { 0 });
+    assert!(c.pad(1).is_none());
+    assert!(c.pad(3).is_some());
+}
+
+#[test]
+fn reception_goes_on_without_uinput() {
+    let mut c = Controllers::new(FakeBackend {
+        fail: true,
+        ..FakeBackend::default()
+    });
+    let ev = run(&mut c, 1, 1, &announce_frame(1));
+    assert!(matches!(ev[1], HostEvent::Announce(_)));
+    assert!(c.pad(1).is_none());
+    run(&mut c, 1, 1, &input_frame(2, button::A));
 }
