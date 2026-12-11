@@ -10,8 +10,8 @@ Rappel : une étape = un agent. Aucun accès aux conversations passées → seul
 - L'utilisateur ne connaît pas Rust : questions sur les grandes lignes uniquement, jamais sur des détails d'implémentation.
 
 ## Étapes
-1. **Lecture** : `CLAUDE.md`, `.docs/STATE.md` (en premier), puis `ROADMAP.md`, `SPECS.md`, `PROTOCOL.md` selon besoin.
-2. **Analyse** : étudier le code existant. Plan provisoire en lots (1 lot = 1 fonctionnalité = 1 commit ; sous-lots 1.1, 1.2… si trop long). Ne pas l'écrire formellement.
+1. **Lecture** : `CLAUDE.md`, `.docs/STATE.md` (en premier), puis la section de l'étape dans `ROADMAP.md`. `SPECS.md` / `PROTOCOL.md` : sommaire (`grep -n '^#'`) puis sections utiles seulement. `HISTORY.md` : jamais par défaut.
+2. **Analyse** : étudier le code existant (voir « Économie de contexte »). Plan provisoire en lots (1 lot = 1 fonctionnalité = 1 commit ; sous-lots 1.1, 1.2… si trop long). Ne pas l'écrire formellement.
 3. **Formulaire** : questions à choix multiples (outil dédié). Pour chaque question : option recommandée en premier (suffixe « (Recommandé) »), explication vulgarisée des conséquences de chaque option.
 4. **Plan final** : écrire le plan intégrant les réponses. En tête :
    - `⚠️ ACTION REQUISE` + liste (commande sudo, branchement, appairage, test en jeu…) avec le lot concerné ;
@@ -19,15 +19,15 @@ Rappel : une étape = un agent. Aucun accès aux conversations passées → seul
    Enchaîner sans attendre.
 5. **Branche** : `git switch main && git pull` puis `git switch -c dev/etape-XX` (XX sur 2 chiffres).
 6. **Développement par lot** : coder puis tester avant le lot suivant :
-   - `cargo fmt --all --check`
-   - `cargo clippy --workspace --all-targets -- -D warnings`
-   - `cargo test --workspace`
+   - `cargo fmt --all` puis `cargo fmt --all --check`
+   - `cargo clippy -q --workspace --all-targets --message-format short -- -D warnings 2>&1 | tail -40`
+   - `cargo test -q --workspace 2>&1 | grep -E 'test result|FAILED|panicked|error' | head -40` (détail d'un échec : relancer le seul test concerné)
    - matériel requis → données simulées (trames capturées, mocks de traits).
    - commit seulement si tout passe.
 7. **Interruptions** : uniquement pour question critique ou action matérielle de l'utilisateur. Sinon, étape entière d'une traite.
 8. **Validation matérielle** : l'agent n'a pas le dongle. Fournir une checklist courte : commande à copier-coller → résultat attendu.
 9. **Documentation** :
-   - `STATE.md` : réécrire (décisions, état du code, pièges, points en suspens pour l'étape suivante).
+   - `STATE.md` : réécrire, **≤ 5 000 caractères** (état, décisions en vigueur, pièges, points en suspens). Récits d'essais, décisions closes, détails dépassés → déplacés en tête de `HISTORY.md` (section datée), pas supprimés.
    - `ROADMAP.md` : statuts ; affiner les étapes suivantes si nécessaire.
    - `SPECS.md` / `PROTOCOL.md` : si changement.
    - `README.md` (français) : installation, désinstallation, dépannage, reprise du projet sur une nouvelle machine.
@@ -38,6 +38,16 @@ Rappel : une étape = un agent. Aucun accès aux conversations passées → seul
     - `git push origin main` seulement si tout est vert.
     - Interdits : `push --force`, réécriture de l'historique de `main`, push avec tests rouges ou conflits non résolus.
     - Message final à l'utilisateur : résumé (lots, tests) + checklist matérielle.
+
+## Économie de contexte
+Tout ce qui est lu reste dans le contexte jusqu'à la fin de l'étape et est relu à chaque tour : lire peu, lire ciblé.
+- Code Rust du dépôt : survol d'abord (`grep -n 'pub fn\|pub struct\|pub enum\|impl \|^mod \|^pub mod '`), puis plages de lignes (`sed -n a,bp`, ≤ 150 lignes). Pas de `cat` de plusieurs fichiers. Tests (`<module>/tests.rs`) lus seulement pour les modifier.
+- Ne pas relire un fichier qu'on vient d'écrire ou de modifier.
+- Code externe (xone, xow, noyau, sources de crates dans `~/.cargo/registry`) : **toujours via le sous-agent `ref-reader`** (`.claude/agents/ref-reader.md`), une question précise par appel, plusieurs appels en parallèle si indépendants. Jamais de lecture de ces fichiers dans la session principale. Résultat durable → `PROTOCOL.md` (pour ne plus avoir à le rechercher).
+- Sorties de commandes : toujours bornées (`| tail -40`, `| head`, `grep`). `-q` pour cargo, `--no-pager` pour git/journalctl, `git diff --stat` avant tout `git diff`.
+- Ne jamais chercher dans `target/` ni `outputs/` sans filtre (`grep -r` → `--exclude-dir=target`).
+- Fichiers de l'utilisateur (`outputs/`, logs) : `wc -l` puis `grep`/`tail` ciblés.
+- Nouveau module Rust : tests de plus de ~40 lignes dans `<module>/tests.rs` (`#[cfg(test)] mod tests;`).
 
 ## Règles permanentes
 - Firmware Microsoft : **jamais commité**. Récupéré par script uniquement.
