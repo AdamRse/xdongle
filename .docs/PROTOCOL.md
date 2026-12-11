@@ -55,7 +55,7 @@ Tout est little-endian sauf mention. `BIT(n)`, `GENMASK(h,l)` : notation noyau.
 | `0x00/01/02` | réponse cmd : DONE / ERROR / RETRY |
 | `0x04` | bouton du dongle pressé → appairage |
 | `0x0a` | canaux (non utilisé) |
-| `0x0c` | trame WLAN reçue (§4) |
+| `0x0c` | trame WLAN reçue (§4) — **c'est par là qu'arrivent les données des manettes** (constaté étape 04 ; EP `0x84` = autres trames WLAN) |
 | `0x0d` | coredump firmware |
 | `0x0e` | client perdu, `payload[0]` = WCID |
 
@@ -194,6 +194,11 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - Séquence émise : compteur **par adaptateur** 1..255 (0 sauté) ; ACK = séquence du paquet reçu (xone `data_sequence`).
 - Décodage (xone `gip_process_buffer`) : paquets consécutifs tant qu'il reste > 3 o ; `length` > reste → erreur, reste de la trame abandonné (pas de resynchro).
 - Paquet max 58 o (sinon chunks).
+
+### Constaté sur matériel (étape 04, Xbox One S `045e:02ea`, fw 3.1.1221.0, hw 1284.1.1.1)
+- Sans réponse de l'hôte, ANNOUNCE répété toutes les ~500 ms (séquence +1), **sans** drapeau ACK : `02 20 seq 1c` + 28 o.
+- Trame réelle : `0220011c 7eed80b69812 0000 5e04 ea02 0300 0100 c504 0000 0405 0100 0100 0100`.
+- Commandes client mgmt `0x70` vues : `0x0e` (après association), `0x06` (avant départ, appairage sans réponse GIP) — sens inconnu, ignorées.
 
 ### Commandes
 | Cmd | Interne | Nom | Sens | Notes |
