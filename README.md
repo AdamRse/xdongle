@@ -162,7 +162,7 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-12 : étape 07 (performance) codée**, validation matérielle (`perf-test.sh`) en attente. Étape 06 validée : service automatique (udev + systemd), appairage sans sudo, reprise après veille.
+**État au 2026-12-12 : étape 07 validée** : délai ajouté ~14 µs en moyenne, CPU ~0,1 % au repos. Service automatique, appairage sans sudo, reprise après veille (06). Prochaine : étape 08 (vibrations).
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
 - `./scripts/perf-test.sh` (≈ 4 min) : installe la version en cours, mesure le CPU du service au repos puis en utilisation, et la latence ajoutée.

@@ -3,6 +3,12 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-12 (étape 07 validée)
+- Fait : 0 allocation sur le chemin d'entrée (test) ; latence mesurée en continu (`stats`, SPECS « Performance »).
+- `evdev` `emit` : 0 allocation, 2 `write` ; fusion refusée (choix utilisateur).
+- À faire : `perf-test.sh` → reporter CPU, réveils/s, latence ; clore 07.
+- Ouvert (06) : warn « did not answer every command… mt76x2u » trompeur après reset à chaud ; cause 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
+
 ## Archive STATE 2026-12-12 (étape 07 codée)
 - Validation 06 ✅ 2026-12-12 — essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre OK ; sandbox sans capacité OK (security 2.9).
 - Essai 2 `--warm` : 0 échec service ; 1 retry interne (après SIGKILL). POWER_SAVING_OP (20) à chaud : jamais de réponse, sans effet.
