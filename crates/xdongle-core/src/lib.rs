@@ -4,6 +4,7 @@
 //! This crate contains no service logic so it can be embedded in other software.
 
 pub mod firmware;
+pub mod gip;
 pub mod model;
 pub mod mt76;
 pub mod usb;

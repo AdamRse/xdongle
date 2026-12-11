@@ -155,29 +155,27 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-11 : étape 03 codée ; l'appairage d'une manette ne marche pas encore** (la manette n'est jamais vue). Un script fait tout l'essai et range les résultats dans `outputs/` (dossier ignoré par git).
+**État au 2026-12-11 : étape 04 (protocole de la manette) codée, validation matérielle en attente.** Un script fait tout l'essai et range les résultats dans `outputs/` (dossier ignoré par git).
 
-1. Mettre à jour et compiler :
+1. Mettre à jour :
    ```bash
    git switch main && git pull
-   cargo build --release
    ```
-2. Lancer l'essai (un seul terminal, suivre les consignes affichées) :
+2. Lancer l'essai (un seul terminal, sans `sudo` : le script compile puis demande le mot de passe) :
    ```bash
-   sudo ./scripts/pairing-test.sh
+   ./scripts/gip-test.sh
    ```
-   Le script fait deux essais : **a** (réglage par défaut) puis **b** (canal fixe). Pour chacun : il demande d'éteindre la manette puis d'appuyer sur Entrée, démarre le dongle, lance l'appairage, puis affiche **PAIRING ON**. À ce moment-là : allumer la manette et **maintenir son petit bouton d'appairage** (sur la tranche, à côté du port USB) jusqu'à ce que le logo clignote **vite**. Manette à moins d'un mètre du dongle.
-   Le script vérifie aussi, avec la carte Wi-Fi du PC, que le dongle émet bien (ligne `beacon of the dongle seen` / `NOT seen`).
-3. Dire à l'agent « résultats dans outputs » et décrire ce qu'ont fait la LED du dongle et le logo de la manette pendant chaque essai.
-   - Si un essai réussit (`controller connected`) : l'agent passe l'étape 03 en ✅ et garde le bon réglage.
-   - Sinon : l'agent analyse les fichiers avant d'aller plus loin.
+   Suivre les consignes affichées et répondre par `o`/`n`. Deux tests (≈ 5 min) :
+   - **Test 1** (manette déjà appairée) : allumer la manette ; le script vérifie la connexion, demande d'appuyer sur quelques boutons, puis arrête le service (la manette doit s'éteindre).
+   - **Test 2** (appairage) : bouton du dongle, puis petit bouton d'appairage de la manette (sur la tranche, près du port USB) maintenu jusqu'au clignotement rapide.
+3. Dire à l'agent « résultats dans outputs ».
 
 Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`, `pairing-test.sh`).
+- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`, `gip-test.sh` : essai matériel de l'étape 04).
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).
 

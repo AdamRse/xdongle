@@ -2,6 +2,7 @@
 
 mod capture;
 mod cli;
+mod controllers;
 mod pair;
 mod probe;
 mod readers;

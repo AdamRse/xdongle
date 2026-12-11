@@ -16,6 +16,7 @@ use anyhow::{Context, anyhow};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
 use xdongle_core::firmware::{self, Firmware};
+use xdongle_core::gip::{Host, HostEvent, OutPacket};
 use xdongle_core::mt76::{self, Mt76Error, radio::MacFmt};
 use xdongle_core::usb::{self, DongleInfo, NusbTransport, UsbError, UsbTransport};
 use xdongle_core::wlan::{Dongle, Event};
@@ -29,6 +30,8 @@ const REENUM_POLL: Duration = Duration::from_millis(100);
 const REENUM_SETTLE: Duration = Duration::from_millis(200);
 /// Pending messages to the event loop (bounded: no allocation per message).
 const EVENT_QUEUE: usize = 64;
+/// Time for the POWER off packets to leave before the clients are removed.
+const POWER_OFF_GRACE: Duration = Duration::from_millis(100);
 
 const GUARD_HINT: &str = "if this persists, the kernel Wi-Fi driver mt76x2u may be taking \
      the dongle back: run `sudo scripts/mt76x2u-guard.sh install`, then unplug and replug \
@@ -133,6 +136,7 @@ fn run_dongle(
             mt.channel().map_or(0, |c| c.index)
         ));
     }
+    let mut host = Host::new();
     let end = match step(dongle.start()) {
         Some(end) => end,
         None => {
@@ -143,12 +147,23 @@ fn run_dongle(
                 MacFmt(&mt.address()),
                 mt.channel().map_or(0, |c| c.index)
             );
-            event_loop(&mut dongle, rx, capture.map(AsRef::as_ref))
+            event_loop(&mut dongle, &mut host, rx, capture.map(AsRef::as_ref))
         }
     };
 
     let result = match end {
         End::Stopped => {
+            // Turn the controllers off first, as Windows and xone do.
+            let (n, result) = sending(&mut dongle, |send| {
+                host.power_off_all(&mut |w, p| send(w, p))
+            });
+            if n > 0 {
+                if let Err(e) = result {
+                    log::warn!("cannot turn the controllers off: {e}");
+                }
+                thread::sleep(POWER_OFF_GRACE);
+                log::info!("{n} controller(s) turned off");
+            }
             if let Err(e) = dongle.shutdown() {
                 log::warn!("clean shutdown failed: {e}");
             }
@@ -166,11 +181,16 @@ fn run_dongle(
 /// Run events and timers until a stop signal or the dongle disappears.
 fn event_loop<T: UsbTransport>(
     dongle: &mut Dongle<T>,
+    host: &mut Host,
     rx: &Receiver<Msg>,
     capture: Option<&Capture>,
 ) -> End {
     loop {
-        let msg = match dongle.next_deadline() {
+        let deadline = match (dongle.next_deadline(), host.next_deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let msg = match deadline {
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                 Ok(m) => Some(m),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -194,6 +214,28 @@ fn event_loop<T: UsbTransport>(
                 return End::Stopped;
             }
             Some(Msg::Disconnected) => return End::Unplugged,
+            Some(Msg::Gip {
+                wcid,
+                assoc_id,
+                event,
+            }) => {
+                if let Some(c) = capture
+                    && !matches!(event, HostEvent::Send(_))
+                {
+                    c.note(format_args!("client {wcid}: {event:?}"));
+                }
+                // Events of a client that left meanwhile are dropped.
+                if dongle.assoc_id(wcid) == assoc_id {
+                    sending(dongle, |send| {
+                        host.handle(wcid, assoc_id, event, Instant::now(), &mut |w, p| {
+                            send(w, p)
+                        });
+                    })
+                    .1
+                } else {
+                    Ok(())
+                }
+            }
             Some(Msg::Dongle(ev)) => {
                 if let Some(c) = capture {
                     c.note(format_args!("{ev:?}"));
@@ -205,10 +247,41 @@ fn event_loop<T: UsbTransport>(
         if let Some(end) = step(result).or_else(|| step(dongle.tick(Instant::now()))) {
             return end;
         }
+        host.retain(|w, a| dongle.assoc_id(w) == a);
+        let (ready, result) = sending(dongle, |send| {
+            host.tick(Instant::now(), &mut |w, p| send(w, p))
+        });
+        if ready > 0 {
+            log::info!("controller ready: power on, LED on, rumble stopped");
+        }
+        if let Some(end) = step(result) {
+            return end;
+        }
     }
 }
 
 /// Keep running after a failed command (`None`), unless the dongle is gone.
+/// Run `f` with a GIP packet sender; returns its result and the first
+/// send error.
+fn sending<T: UsbTransport, R>(
+    dongle: &mut Dongle<T>,
+    f: impl FnOnce(&mut dyn FnMut(u8, OutPacket)) -> R,
+) -> (R, Result<(), Mt76Error>) {
+    let mut first = None;
+    let r = f(&mut |w, p| {
+        if let Err(e) = send(dongle, w, p) {
+            first.get_or_insert(e);
+        }
+    });
+    (r, first.map_or(Ok(()), Err))
+}
+
+/// Send a GIP packet to a client.
+fn send<T: UsbTransport>(dongle: &mut Dongle<T>, wcid: u8, p: OutPacket) -> Result<(), Mt76Error> {
+    log::trace!("client {wcid} <- {p:?}");
+    dongle.send_client_data(wcid, p.as_bytes())
+}
+
 fn step(result: Result<(), Mt76Error>) -> Option<End> {
     match result {
         Ok(()) => None,

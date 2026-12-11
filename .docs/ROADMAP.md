@@ -43,14 +43,14 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Appairage d'une manette jamais appairée (bouton) : non testé (manette déjà connue) → à revérifier étape 04.
 - **Validation** : essai 3 de l'étape 02 (LED) + `sudo xdongled --pair` → `controller … connected`, `… is talking` ; capture fournie. ✅ 2026-12-11
 
-## 04 — Protocole GIP 🔲
-- En-tête varint, chunks (buffer préalloué par client), ACK, plusieurs paquets par trame (PROTOCOL §5).
-- Handshake : ANNOUNCE → IDENTIFY → POWER on → LED → rumble stop ; keep-alive/STATUS ; POWER off à l'arrêt.
-- Rapports d'entrée Xbox One, bouton Guide (VIRTUAL_KEY).
+## 04 — Protocole GIP 🔄 (code fait, validation matérielle en attente)
+- En-tête varint, chunks (buffer préalloué par client), ACK, plusieurs paquets par trame (PROTOCOL §5) : `gip::{header, receiver}`. ✅
+- Handshake : ANNOUNCE → IDENTIFY → (700 ms) POWER on → LED → rumble stop ; repli sans IDENTIFY (xow) ; POWER off à l'arrêt : `gip::host`. ✅
+- Rapports d'entrée Xbox One, bouton Guide (VIRTUAL_KEY), batterie (STATUS) : `gip::report`, logs dans `xdongled::controllers`. ✅
 - Pas d'authentification (étape 12).
-- Tests unitaires sur trames simulées (dont trames tirées de xow/xone et **capture réelle de l'étape 03**, fichier fourni par l'utilisateur).
-- Point d'entrée : `xdongled::readers` (`Rx::Data { wcid, payload }`) → parseur GIP par client ; envoi via `Dongle::send_client_data` (thread de la boucle d'événements). `gip_started` (garde-fou 30 s) : passer de « données reçues » à « en-tête GIP valide » (xone).
-- Arrêt : POWER off (`0x04`) aux manettes avant `Dongle::shutdown`.
+- Réception dans le thread WLAN (`Rx::Data { wcid, assoc_id, payload }`) ; envois par la boucle d'événements (`Msg::Gip` → `Host` → `Dongle::send_client_data`). `gip_started` = premier paquet GIP valide. ✅
+- Tests unitaires sur trames construites d'après xone/xow. ✅ Rejeu de la capture réelle : après validation.
+- **Validation** : `./scripts/gip-test.sh` (handshake, LED manette fixe, boutons, Guide, batterie, extinction ; appairage par boutons) ; capture réelle → test de rejeu. ⏳ utilisateur
 
 ## 05 — Manette virtuelle uinput 🔲
 - `evdev::VirtualDevice` par manette (identité VID/PID réelle, mapping SPECS « Exposition uinput »).

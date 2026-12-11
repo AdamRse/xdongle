@@ -69,7 +69,10 @@ fn data_only_from_the_slot_owner() {
     assert!(!t.get(1).unwrap().gip_started);
     assert_eq!(t.accept_data(2, &A), None);
     assert_eq!(t.accept_data(0, &A), None);
-    assert_eq!(t.accept_data(1, &A), Some(true));
+    assert_eq!(t.accept_data(1, &A), Some(1));
+    assert!(!t.get(1).unwrap().gip_started);
+    assert!(!t.mark_gip_started(1, 2));
+    assert!(t.mark_gip_started(1, 1));
     assert!(t.get(1).unwrap().gip_started);
-    assert_eq!(t.accept_data(1, &A), Some(false));
+    assert!(!t.mark_gip_started(1, 1));
 }

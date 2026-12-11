@@ -3,6 +3,23 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-11 (fin de codage étape 04)
+
+## Validation 03 — ✅ 2026-12-11 (commit `0568047`)
+- Cause de l'échec : `mt76x2u` prenait le dongle au branchement → puce patchée par le noyau, RX OK mais **aucune émission** (beacon invisible). Remède : `mt76x2u-guard.sh install` + rebranchement (fait par `pairing-test.sh`).
+- Essais a (rotation) et b (`--no-pair-scan`) : beacon vu par `iw scan`, `controller … connected` ~2-3 s après `--pair`, `is talking`, 53-54 trames de données, aucun WARN.
+- Manette déjà appairée à ce dongle : reconnexion sans bouton d'appairage. Appairage d'une manette neuve (bouton) non testé.
+- LED éteinte au démarrage sans client : OK (essai 3 étape 02 validé).
+- Capture brute de l'essai 03 : non conservée (`outputs/` vidé en fin d'étape) ; faits utiles ci-dessus.
+- Guard obligatoire → à intégrer à `install.sh` (étape 06).
+
+## En suspens pour l'étape 04
+- **D'abord** : analyser `outputs/` de `pairing-test.sh`. Si échec : analyser avant de coder (`never started talking` → données filtrées ou chiffrement exigé → étape 12 avancée).
+- Brancher GIP sur `Rx::Data { wcid, payload }` (`xdongled::readers`) ; état GIP par client (buffer chunks préalloué) ; nettoyage à la dissociation.
+- Envoi GIP (ACK/handshake) depuis le thread lecteur : `Event` « envoyer » ou émetteur partagé. Choix étape 04.
+- Arrêt : POWER off GIP avant `Dongle::shutdown`.
+- Tests : rejouer la capture réelle.
+
 
 ## 2026-12-11 — Validation 03 (avant succès)
 - Ubuntu 26.04 : init OK, `--pair` OK (LED clignote). **Aucune trame manette vue** (3 essais), seulement la rotation de canal puis `no controller paired within 60 s`.

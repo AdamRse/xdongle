@@ -14,7 +14,7 @@ use std::time::Duration;
 use crate::usb::{BulkIn, UsbError, UsbTransport};
 
 mod boot;
-mod client;
+pub mod client;
 mod mcu;
 pub mod message;
 pub mod radio;
