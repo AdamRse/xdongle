@@ -14,9 +14,13 @@
 
 pub mod header;
 pub mod packet;
+pub mod receiver;
+pub mod report;
 
 pub use header::{Header, HeaderError, Packets};
 pub use packet::{OutPacket, Sequence};
+pub use receiver::{Notice, ReceiveError, Receiver};
+pub use report::{Announce, Battery, Identify, InputReport, Status};
 
 /// Command ids.
 pub mod cmd {
