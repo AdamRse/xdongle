@@ -196,7 +196,8 @@ fn installation<W: Write>(r: &mut Report<W>, root: &Path) -> io::Result<bool> {
         )?;
         return Ok(true);
     }
-    if missing.len() == INSTALLED.len() {
+    // The mt76x2u rule may predate the service (manual fallback).
+    if INSTALLED[..3].iter().all(|f| missing.contains(f)) {
         r.line(Status::Warn, "Service not installed")?;
         r.detail("Run ./scripts/install.sh to start it automatically.")?;
     } else {
@@ -280,6 +281,22 @@ mod tests {
         };
         access(&mut r, Path::new("/nonexistent/xdongle"), "test", true).unwrap();
         assert!(r.failed);
+    }
+
+    #[test]
+    fn installation_ignores_a_lone_mt76x2u_rule() {
+        let root = std::env::temp_dir().join(format!("xdongle-probe1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join(INSTALLED[3]);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+        let mut r = Report {
+            out: Vec::new(),
+            failed: false,
+        };
+        assert!(!installation(&mut r, &root).unwrap());
+        assert!(!r.failed);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
