@@ -58,7 +58,11 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::Run => match service::run(args.firmware.as_deref(), args.capture.as_deref()) {
+        Command::Run => match service::run(
+            args.firmware.as_deref(),
+            args.capture.as_deref(),
+            !args.no_pair_scan,
+        ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 log::error!("{e:#}");

@@ -32,6 +32,10 @@ pub mod fc {
     pub const ASSOC_REQ: u16 = 0x0000;
     /// Association response.
     pub const ASSOC_RESP: u16 = 0x0010;
+    /// Probe request.
+    pub const PROBE_REQ: u16 = 0x0040;
+    /// Beacon.
+    pub const BEACON: u16 = 0x0080;
     /// Disassociation.
     pub const DISASSOC: u16 = 0x00a0;
     /// Reserved management subtype used by Microsoft for client commands.
@@ -121,7 +125,17 @@ pub enum Frame<'a> {
         /// Bytes after the command.
         data: &'a [u8],
     },
-    /// Any other frame (beacons of other devices, unhandled subtypes…).
+    /// Unhandled management frame (beacons of other devices, probe
+    /// requests…). Kept apart for pairing diagnostics.
+    Management {
+        /// Frame control field.
+        frame_control: u16,
+        /// Receiver (`addr1`).
+        destination: MacAddr,
+        /// Sender (`addr2`).
+        source: MacAddr,
+    },
+    /// Any other frame (control frames, non-QoS data…).
     Other {
         /// Frame control field.
         frame_control: u16,
@@ -225,6 +239,11 @@ fn parse_wlan(data: &[u8]) -> Result<Message<'_>, RxError> {
                 data,
             },
             _ => return Err(RxError::BadClientCommand),
+        },
+        _ if frame_control & fc::FTYPE_MASK == fc::FTYPE_MGMT => Frame::Management {
+            frame_control,
+            destination: mac_at(frame, 4),
+            source,
         },
         _ => Frame::Other { frame_control },
     };
@@ -400,11 +419,21 @@ pub(crate) mod tests {
         let m = wlan_frame(fc::RESERVED, 0, DONGLE, CTRL, &[0x71]);
         assert_eq!(parse_message(&m), Err(RxError::BadClientCommand));
         // Beacon of another device.
-        let m = wlan_frame(0x0080, 0, [0xff; 6], CTRL, &[0; 12]);
+        let m = wlan_frame(fc::BEACON, 0, [0xff; 6], CTRL, &[0; 12]);
+        assert_eq!(
+            parse_message(&m),
+            Ok(Message::Frame(Frame::Management {
+                frame_control: fc::BEACON,
+                destination: [0xff; 6],
+                source: CTRL
+            }))
+        );
+        // Non-QoS data frame.
+        let m = wlan_frame(0x0008, 0, DONGLE, CTRL, &[0; 4]);
         assert_eq!(
             parse_message(&m),
             Ok(Message::Frame(Frame::Other {
-                frame_control: 0x0080
+                frame_control: 0x0008
             }))
         );
     }

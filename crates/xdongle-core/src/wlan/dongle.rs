@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::clients::ClientTable;
-use super::rx::{Frame, Message, RxError, client_cmd, parse_message};
+use super::rx::{Frame, Message, RxError, client_cmd, fc, parse_message};
 use super::{MacAddr, is_valid_unicast};
 use crate::mt76::radio::MacFmt;
 use crate::mt76::{LedMode, Mt76, ResponseSignal, Result, message::event};
@@ -159,6 +159,13 @@ impl RxHandler {
                 payload,
             } => {
                 let Some(first) = s.clients().accept_data(wcid, &source) else {
+                    if s.pairing.load(Ordering::Relaxed) {
+                        log::debug!(
+                            "pairing: data from unknown {} (wcid {wcid}, {} bytes)",
+                            MacFmt(&source),
+                            payload.len()
+                        );
+                    }
                     return Rx::Done;
                 };
                 if first {
@@ -174,8 +181,14 @@ impl RxHandler {
             } => {
                 // Spurious requests from the scan, or for another adapter.
                 if !is_valid_unicast(&source) || destination != s.address {
+                    log::debug!(
+                        "association request from {} to {} ignored",
+                        MacFmt(&source),
+                        MacFmt(&destination)
+                    );
                     return Rx::Done;
                 }
+                log::debug!("association request from {}", MacFmt(&source));
                 s.touch();
                 Rx::Event(Event::Associate { address: source })
             }
@@ -187,6 +200,7 @@ impl RxHandler {
                 ..
             } => match command {
                 client_cmd::PAIR_REQ => {
+                    log::debug!("pairing request from {} (wcid {wcid})", MacFmt(&source));
                     s.touch();
                     Rx::Event(Event::PairClient { address: source })
                 }
@@ -198,10 +212,30 @@ impl RxHandler {
                     Rx::Done
                 }
                 other => {
-                    log::trace!("client command {other:#04x} ignored");
+                    log::debug!(
+                        "client command {other:#04x} from {} ignored",
+                        MacFmt(&source)
+                    );
                     Rx::Done
                 }
             },
+            Frame::Management {
+                frame_control,
+                destination,
+                source,
+            } => {
+                // Pairing diagnostics: what a controller may send before
+                // asking to pair. Beacons of nearby networks are skipped.
+                if frame_control & fc::TYPE_MASK != fc::BEACON && s.pairing.load(Ordering::Relaxed)
+                {
+                    log::debug!(
+                        "pairing: management frame {frame_control:#06x} from {} to {}",
+                        MacFmt(&source),
+                        MacFmt(&destination)
+                    );
+                }
+                Rx::Done
+            }
             Frame::Other { .. } => Rx::Done,
         }
     }
@@ -223,6 +257,8 @@ pub struct Dongle<T: UsbTransport> {
     pairing_until: Option<Instant>,
     next_scan: Option<Instant>,
     scan_index: usize,
+    /// Rotate channels while pairing (xone); can be turned off.
+    channel_scan: bool,
 }
 
 impl<T: UsbTransport> Dongle<T> {
@@ -245,7 +281,13 @@ impl<T: UsbTransport> Dongle<T> {
             pairing_until: None,
             next_scan: None,
             scan_index: 0,
+            channel_scan: true,
         }
+    }
+
+    /// Enable or disable the channel rotation while pairing (on by default).
+    pub fn set_channel_scan(&mut self, enable: bool) {
+        self.channel_scan = enable;
     }
 
     /// Decoder for the reader threads.
@@ -335,13 +377,14 @@ impl<T: UsbTransport> Dongle<T> {
         self.shared.pairing.store(enable, Ordering::Relaxed);
         if enable {
             log::info!(
-                "pairing for {} s: press the pairing button of the controller",
-                PAIRING_TIMEOUT.as_secs()
+                "pairing for {} s on channel {}: press the pairing button of the controller",
+                PAIRING_TIMEOUT.as_secs(),
+                self.mt.channel().map_or(0, |c| c.index)
             );
             self.shared.set_last_rx(now);
             self.scan_index = self.mt.channel_index().unwrap_or(0);
             self.pairing_until = Some(now + PAIRING_TIMEOUT);
-            self.next_scan = Some(now + PAIR_SCAN_INTERVAL);
+            self.next_scan = self.channel_scan.then(|| now + PAIR_SCAN_INTERVAL);
         } else {
             log::info!("pairing stopped");
             self.pairing_until = None;
@@ -450,7 +493,13 @@ impl<T: UsbTransport> Dongle<T> {
         let count = self.mt.channels().len();
         let next = (self.scan_index + 1) % count;
         let previous = self.mt.channel().map_or(0, |c| c.index);
-        match self.mt.set_channel(next) {
+        // The beacon announces the channel: keep it in line with the one
+        // we listen on (xone leaves the old channel in it).
+        match self
+            .mt
+            .set_channel(next)
+            .and_then(|()| self.mt.write_beacon(true))
+        {
             Ok(()) => log::debug!(
                 "pairing scan: channel {previous} -> {}",
                 self.mt.channel().map_or(0, |c| c.index)
@@ -638,10 +687,14 @@ mod tests {
         let t1 = t0 + PAIR_SCAN_INTERVAL;
         s.dongle.tick(t1).unwrap();
         let cmds = commands(&s.chip);
-        assert_eq!(cmds.len(), 1);
+        assert_eq!(cmds.len(), 2);
         assert_eq!(cmds[0].0, regs::cmd::SWITCH_CHANNEL_OP);
         assert_eq!(cmds[0].1[0], 6);
         assert_eq!(s.dongle.mt.channel_index(), Some(1));
+        // Beacon rewritten: pairing flag and new channel.
+        assert_eq!(cmds[1].0, regs::cmd::BURST_WRITE);
+        assert_eq!(cmds[1].1[4 + 20 + 36 + 10], 1);
+        assert_eq!(cmds[1].1[4 + 20 + 36 + 14], 6);
 
         // Something heard: no rotation.
         s.dongle
@@ -661,6 +714,18 @@ mod tests {
                 .iter()
                 .all(|(c, _)| *c != regs::cmd::SWITCH_CHANNEL_OP)
         );
+    }
+
+    #[test]
+    fn channel_scan_can_be_disabled() {
+        let mut s = setup();
+        s.dongle.set_channel_scan(false);
+        let t0 = Instant::now();
+        s.dongle.handle(Event::PairCommand, t0).unwrap();
+        commands(&s.chip);
+        assert_eq!(s.dongle.next_deadline(), Some(t0 + PAIRING_TIMEOUT));
+        s.dongle.tick(t0 + PAIR_SCAN_INTERVAL * 3).unwrap();
+        assert!(commands(&s.chip).is_empty());
     }
 
     #[test]
