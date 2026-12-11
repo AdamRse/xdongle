@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Hardware check of controller pairing (step 03), fully scripted so that no
+# step can be missed: for each trial it starts xdongled with logs, asks it to
+# pair, checks with the computer's own Wi-Fi card that the dongle beacon is
+# on the air, waits for a controller, stops the service and keeps every
+# output in one directory.
+#
+# Trials: "a" = default (channel scan while pairing), "b" = --no-pair-scan.
+# Must run as root (the service needs it until step 06).
+set -euo pipefail
+
+readonly READY_TIMEOUT=40
+readonly PAIR_WAIT=65
+readonly AFTER_CONNECT=15
+
+usage() {
+    cat <<EOF
+Usage: sudo $(basename "$0") [options]
+
+Run the pairing trials and store logs in the output directory.
+
+Options:
+  --bin <file>      xdongled binary (default: target/release/xdongled)
+  --out <dir>       output directory (default: outputs)
+  --iface <name>    Wi-Fi card used to look for the dongle beacon
+                    (default: first managed interface not named wlx*)
+  --trials <list>   trials to run, among a and b (default: ab)
+  -h, --help        show this help
+EOF
+}
+
+die() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+BIN="target/release/xdongled"
+OUT="outputs"
+IFACE=""
+TRIALS="ab"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --bin) BIN="${2:?}"; shift 2 ;;
+        --out) OUT="${2:?}"; shift 2 ;;
+        --iface) IFACE="${2:?}"; shift 2 ;;
+        --trials) TRIALS="${2:?}"; shift 2 ;;
+        -h | --help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+[[ $EUID -eq 0 ]] || die "run with sudo: sudo $0"
+[[ -x "$BIN" ]] || die "$BIN not found: run \`cargo build --release\` first"
+[[ "$TRIALS" =~ ^[ab]+$ ]] || die "--trials takes a and/or b"
+if [[ -z "$IFACE" ]] && command -v iw >/dev/null; then
+    IFACE=$(iw dev | awk '$1 == "Interface" && $2 !~ /^wlx/ { print $2; exit }')
+fi
+mkdir -p "$OUT"
+
+owner="${SUDO_USER:-}"
+give_back() {
+    [[ -n "$owner" ]] && chown -R "$owner:" "$OUT" 2>/dev/null || true
+}
+
+summary="$OUT/summary.txt"
+{
+    echo "date: $(date -Iseconds)"
+    echo "kernel: $(uname -r)"
+    echo "binary: $("$BIN" --version 2>&1)"
+    echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    echo "wifi card: ${IFACE:-none}"
+} >"$summary"
+
+# Wait until the log contains a pattern or the process ends.
+wait_for() {
+    local log="$1" pattern="$2" timeout="$3" pid="$4" i
+    for ((i = 0; i < timeout; i++)); do
+        grep -qE "$pattern" "$log" && return 0
+        kill -0 "$pid" 2>/dev/null || return 1
+        sleep 1
+    done
+    return 1
+}
+
+# Look for the dongle beacon with the computer's own Wi-Fi card.
+check_beacon() {
+    local trial="$1" mac="$2" file="$OUT/iw-$trial.txt"
+    if [[ -z "$IFACE" ]]; then
+        echo "no Wi-Fi card found: beacon not checked" | tee "$file"
+        return
+    fi
+    if ! iw dev "$IFACE" scan >"$file.full" 2>&1; then
+        sleep 3
+        if ! iw dev "$IFACE" scan >"$file.full" 2>&1; then
+            echo "scan failed: $(head -1 "$file.full")" | tee "$file"
+            rm -f "$file.full"
+            echo ">> beacon not checked (Wi-Fi scan failed)"
+            return
+        fi
+    fi
+    {
+        echo "networks seen: $(grep -c '^BSS ' "$file.full" || true)"
+        grep -i -A25 "^BSS $mac" "$file.full" || echo "dongle $mac NOT seen"
+    } >"$file"
+    # The full scan lists the neighbours' networks: not kept.
+    rm -f "$file.full"
+    if grep -q "NOT seen" "$file"; then
+        echo ">> beacon of the dongle NOT seen by $IFACE"
+    else
+        echo ">> beacon of the dongle seen by $IFACE: $(grep -m1 -E 'freq|primary channel' "$file" | xargs)"
+    fi
+}
+
+run_trial() {
+    local trial="$1" extra=() label log pid mac result
+    case "$trial" in
+        a) label="default (channel scan)" ;;
+        b) label="fixed channel (--no-pair-scan)"; extra=(--no-pair-scan) ;;
+    esac
+    log="$OUT/log-$trial.txt"
+    echo
+    echo "=== Trial $trial: $label ==="
+    echo "Turn the controller OFF (hold its Xbox button ~6 s), then press Enter."
+    read -r _
+
+    "$BIN" -v "${extra[@]}" --capture "$OUT/capture-$trial.txt" >"$log" 2>&1 &
+    pid=$!
+    echo "starting the dongle..."
+    if ! wait_for "$log" "dongle ready" "$READY_TIMEOUT" "$pid"; then
+        echo ">> the service did not start, see $log:"
+        tail -5 "$log"
+        kill -INT "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        echo "trial $trial: service did not start" >>"$summary"
+        return
+    fi
+    mac=$(grep -oE 'address ([0-9a-f]{2}:){5}[0-9a-f]{2}' "$log" | head -1 | cut -d' ' -f2)
+
+    kill -USR1 "$pid"
+    echo
+    echo ">> PAIRING ON. Now: turn the controller on and HOLD its small pairing"
+    echo ">> button (top edge, next to the USB port) until the logo blinks FAST."
+    echo
+    sleep 8
+    check_beacon "$trial" "$mac"
+
+    echo "waiting up to $PAIR_WAIT s for the controller..."
+    if wait_for "$log" "connected \(client|no controller paired" "$PAIR_WAIT" "$pid" &&
+        grep -q "connected (client" "$log"; then
+        result="controller connected"
+        echo ">> $result, recording ${AFTER_CONNECT} s of data"
+        sleep "$AFTER_CONNECT"
+    elif grep -q "controller .* paired" "$log"; then
+        result="paired but not connected"
+    else
+        result="no controller"
+    fi
+    echo ">> trial $trial: $result"
+    echo "trial $trial ($label): $result" >>"$summary"
+
+    kill -INT "$pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+}
+
+trap give_back EXIT
+for ((n = 0; n < ${#TRIALS}; n++)); do
+    run_trial "${TRIALS:n:1}"
+done
+
+echo
+echo "Done. Results in $OUT/:"
+ls "$OUT"
+echo
+cat "$summary"

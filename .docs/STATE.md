@@ -1,6 +1,6 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11, étape 03 codée, **appairage manette en échec** (voir « Validation 03 — Ubuntu »). Diagnostics ajoutés, nouvel essai en attente (checklist `README.md` § « Reprendre là où on en est »). Prochaine : **étape 04** seulement après un appairage réussi.
+Dernière mise à jour : 2026-12-11, étape 03 codée, **appairage manette en échec** (voir « Validation 03 — Ubuntu »). Diagnostics ajoutés ; essai 2 inexploitable (`--pair` pas envoyé) → nouvel essai scripté `sudo ./scripts/pairing-test.sh` en attente (résultats dans `outputs/`). Prochaine : **étape 04** seulement après un appairage réussi.
 
 ## Validation 03 — Ubuntu 26.04 (2026-12-11)
 - Init OK, `--pair` OK (LED clignote, `pairing for 60 s`). **Aucune trame de la manette vue** en 3 essais (manette allumée avant/après, bouton d'appairage manette maintenu → clignotement rapide) : seuls des `pairing scan: channel X -> Y` toutes les 2 s, puis `no controller paired within 60 s`.
@@ -10,6 +10,9 @@ Dernière mise à jour : 2026-12-11, étape 03 codée, **appairage manette en é
   1. Rotation de canal (xone `78a5bbf`, 2026-02, « petit dongle », expérimentale ; xow et xone d'avant : canal fixe, octet canal du beacon = 0) : la balise gardait le canal de départ alors que le dongle écoutait ailleurs → manette envoyée sur le mauvais canal, ou manette et dongle qui tournent chacun de leur côté.
   2. Balise non émise (TX radio muet) → vérif `iw scan` depuis la carte interne `wlp2s0` (ath10k, 5 GHz OK).
   3. Différence xow : `writeBeacon` lit-modifie `BEACON_TIME_CFG` (garde l'intervalle) et refait `CALIBRATION_OP RXDCOC 0` après chaque écriture de beacon ; xone non. Piste suivante si 1-2 négatifs.
+- Essai 2 (09:28-09:33) **inexploitable** : `journalctl _COMM=sudo` montre `--pair` envoyé une seule fois (1er lancement, log écrasé par un relancement `tee` sur le même fichier), essai B sans `--pair` ; résultats `iw` non conservés. Fichiers `outputs/` = init seule. Leçon : procédure à 2 terminaux trop fragile → `scripts/pairing-test.sh`.
+- `scripts/pairing-test.sh` (root) : essais `a` (rotation) puis `b` (`--no-pair-scan`) ; par essai : service en arrière-plan → `dongle ready` → SIGUSR1 → `iw dev <carte> scan` filtré sur la MAC du dongle (`iw-X.txt`, scan complet supprimé : réseaux voisins) → attente `connected`/timeout → SIGINT. Sorties `outputs/{summary,log-X,iw-X,capture-X}.txt`, rendues à `$SUDO_USER`. Testé avec faux service (sans root, `iw` refusé → « scan failed »).
+- Astuce agent : `journalctl --since … _COMM=sudo` liste les commandes réellement lancées par l'utilisateur (horodatées).
 - Correctifs/diagnostics (commit `903d943`) :
   - `Frame::Management` (trames de gestion non gérées) ; en appairage, `-v` logge toute trame de gestion sauf beacons (`pairing: management frame …`), données d'inconnus, demandes d'association (acceptées/ignorées), PAIR_REQ, autres commandes client.
   - `Mt76::write_beacon` public ; rotation → beacon réécrit avec le nouveau canal.
