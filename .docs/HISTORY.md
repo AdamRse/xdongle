@@ -3,6 +3,12 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-11 (étape 05 validée)
+### Validation 05 — ⏳
+- Lancer `./scripts/uinput-test.sh` → `outputs/summary.txt` (+ `uinput-service.log`, `uinput-evtest.log`).
+- À vérifier : création, droits du nœud (`uaccess`/`ID_INPUT_JOYSTICK`), **RB au repos** (`evtest --query`, ouvert depuis 04), sens Y (haut = négatif), gâchettes, croix, Guide, valeurs au repos, test en jeu, suppression à l'extinction et à l'arrêt.
+- Si un jeu/Steam refuse la manette : essayer `BUS_VIRTUAL` (xone) au lieu de `BUS_USB`.
+
 ## Archive STATE 2026-12-11 (étape 05 codée)
 
 - Piège retiré : branche `dev/etape-02` (origin), commit `9ac9c91` : non fusionné, à ignorer.
