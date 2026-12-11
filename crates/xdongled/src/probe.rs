@@ -5,6 +5,8 @@ use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::Path;
 
+use crate::pair;
+
 use xdongle_core::firmware::{self, Firmware};
 use xdongle_core::usb::{self, DongleInfo};
 
@@ -44,6 +46,14 @@ impl<W: Write> Report<W> {
     }
 }
 
+/// Files written by `scripts/install.sh`, relative to `/`.
+const INSTALLED: [&str; 4] = [
+    "usr/local/bin/xdongled",
+    "etc/udev/rules.d/70-xdongle.rules",
+    "etc/systemd/system/xdongled.service",
+    "etc/modprobe.d/xdongle-mt76x2u.conf",
+];
+
 /// Run the probe, print the report on stdout. Returns `true` if everything
 /// needed to run the service is in place.
 pub fn run(firmware_override: Option<&Path>) -> anyhow::Result<bool> {
@@ -54,6 +64,8 @@ pub fn run(firmware_override: Option<&Path>) -> anyhow::Result<bool> {
         failed: false,
     };
 
+    let installed = installation(&mut r, Path::new("/"))?;
+    service(&mut r)?;
     if dongles.is_empty() {
         r.line(Status::Fail, "No supported dongle found")?;
         r.detail("Plug it in and check `lsusb | grep 045e`.")?;
@@ -64,12 +76,13 @@ pub fn run(firmware_override: Option<&Path>) -> anyhow::Result<bool> {
         dongle(&mut r, d)?;
         kernel_driver(&mut r, d)?;
         firmware(&mut r, d, firmware_override)?;
-        access(&mut r, &d.device_node(), "USB device")?;
+        access(&mut r, &d.device_node(), "USB device", installed)?;
     }
     access(
         &mut r,
         Path::new("/dev/uinput"),
         "uinput (virtual controllers)",
+        installed,
     )?;
 
     writeln!(r.out)?;
@@ -169,20 +182,68 @@ fn firmware<W: Write>(
     }
 }
 
+/// Check the files of `scripts/install.sh` under `root`; `true` if all
+/// are there.
+fn installation<W: Write>(r: &mut Report<W>, root: &Path) -> io::Result<bool> {
+    let missing: Vec<&str> = INSTALLED
+        .into_iter()
+        .filter(|f| !root.join(f).exists())
+        .collect();
+    if missing.is_empty() {
+        r.line(
+            Status::Ok,
+            "Service installed (starts when the dongle is plugged in)",
+        )?;
+        return Ok(true);
+    }
+    if missing.len() == INSTALLED.len() {
+        r.line(Status::Warn, "Service not installed")?;
+        r.detail("Run ./scripts/install.sh to start it automatically.")?;
+    } else {
+        r.line(Status::Fail, "Service partly installed")?;
+        for f in missing {
+            r.detail(&format!("missing: /{f}"))?;
+        }
+        r.detail("Run ./scripts/install.sh again.")?;
+    }
+    Ok(false)
+}
+
+/// Report whether a service process runs.
+fn service<W: Write>(r: &mut Report<W>) -> io::Result<()> {
+    match pair::find_services(Path::new("/proc"), std::process::id()) {
+        Ok(pids) if !pids.is_empty() => {
+            r.line(Status::Ok, &format!("Service running (pid {pids:?})"))
+        }
+        Ok(_) => {
+            r.line(Status::Warn, "Service not running")?;
+            r.detail("It starts when the dongle is plugged in; see `systemctl status xdongled`.")
+        }
+        Err(e) => r.line(Status::Warn, &format!("Cannot list processes: {e}")),
+    }
+}
+
 /// Check read/write access by opening the node. Opening a usbfs node does
 /// not claim any interface, so the kernel driver is left untouched.
-fn access<W: Write>(r: &mut Report<W>, node: &Path, what: &str) -> io::Result<()> {
+fn access<W: Write>(r: &mut Report<W>, node: &Path, what: &str, installed: bool) -> io::Result<()> {
     match OpenOptions::new().read(true).write(true).open(node) {
         Ok(_) => r.line(
             Status::Ok,
             &format!("Access to {what}: {} is writable", node.display()),
         ),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && installed => {
+            r.line(
+                Status::Warn,
+                &format!("Access to {what}: root only ({})", node.display()),
+            )?;
+            r.detail("Expected: the installed service runs as root; `sudo` for a manual run.")
+        }
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
             r.line(
                 Status::Fail,
                 &format!("Access to {what}: permission denied on {}", node.display()),
             )?;
-            r.detail("Run with sudo for now; the udev rule (step 06) will fix this.")
+            r.detail("Install the service (./scripts/install.sh) or run with sudo.")
         }
         Err(e) => r.line(
             Status::Fail,
@@ -217,7 +278,39 @@ mod tests {
             out: Vec::new(),
             failed: false,
         };
-        access(&mut r, Path::new("/nonexistent/xdongle"), "test").unwrap();
+        access(&mut r, Path::new("/nonexistent/xdongle"), "test", true).unwrap();
         assert!(r.failed);
+    }
+
+    #[test]
+    fn installation_reports_missing_files() {
+        let root = std::env::temp_dir().join(format!("xdongle-probe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut r = Report {
+            out: Vec::new(),
+            failed: false,
+        };
+        assert!(!installation(&mut r, &root).unwrap());
+        assert!(!r.failed, "nothing installed is only a warning");
+
+        for f in &INSTALLED[..2] {
+            let path = root.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        assert!(!installation(&mut r, &root).unwrap());
+        assert!(r.failed);
+
+        for f in &INSTALLED[2..] {
+            let path = root.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let mut r = Report {
+            out: Vec::new(),
+            failed: false,
+        };
+        assert!(installation(&mut r, &root).unwrap());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

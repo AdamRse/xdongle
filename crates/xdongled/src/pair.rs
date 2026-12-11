@@ -66,7 +66,7 @@ fn print_requested() {
 
 /// Pids of running services in `proc_dir`, except `me` and other
 /// one-shot commands (`--pair`, `--probe`), which would die of `SIGUSR1`.
-fn find_services(proc_dir: &Path, me: u32) -> io::Result<Vec<u32>> {
+pub fn find_services(proc_dir: &Path, me: u32) -> io::Result<Vec<u32>> {
     let mut pids = Vec::new();
     for entry in std::fs::read_dir(proc_dir)? {
         let entry = entry?;

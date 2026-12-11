@@ -39,12 +39,16 @@ Usage: xdongled [options]
 Userspace driver for the Xbox One wireless dongle.
 
 Without option: initialise the dongle and keep it running until Ctrl+C
-(or SIGTERM). Needs root for now (`sudo xdongled`). Pairing starts with the
-dongle button, `xdongled --pair` or SIGUSR1, and lasts 60 s.
+(or SIGTERM). Once installed (scripts/install.sh), systemd starts it when
+the dongle is plugged in; by hand it needs root (`sudo xdongled`). Pairing
+starts with the dongle button, `xdongled --pair` or SIGUSR1, and lasts 60 s.
+
+Exit status: 0 stopped or dongle unplugged, 69 no dongle or no firmware,
+1 other errors.
 
 Options:
-  --pair               ask the running service to pair a controller
-                       (`sudo xdongled --pair` while the service runs as root)
+  --pair               ask the running service to pair a controller (no root
+                       needed; falls back to SIGUSR1 without control socket)
   --probe              check the dongle, kernel driver, firmware and access
                        rights, without touching the device (read-only)
   --firmware <file>    use this firmware file instead of the default locations
