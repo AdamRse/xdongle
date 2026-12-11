@@ -3,6 +3,21 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-11 (étape 06 codée)
+### Décisions retirées (toujours en vigueur, détail)
+- GIP réception : threads lecteurs, `controllers::Controllers` partagé (Mutex ; 16 `Receiver`, 4 Kio préalloués chacun). Entrées : décodées et loguées (`-v` boutons, `-vv` tout), sans allocation ni passage par la file.
+- Handshake xone : ANNOUNCE → IDENTIFY ; IDENTIFY → 700 ms → POWER on, LED, rumble stop. Repli xow : pas d'IDENTIFY en 2 s → init quand même. Pas d'AUTHENTICATE ni de numéro de série.
+- `gip_started` (garde-fou 30 s) : premier paquet GIP valide (`RxHandler::gip_started`), plus « données reçues ».
+- Événements GIP d'un client parti (assoc_id ≠) ignorés ; `Host::retain` purge à chaque tour.
+- STATUS non connecté : log + oubli du handshake ; le client Wi-Fi reste (la manette se dissocie seule).
+- Accessoires (client id > 0) : ACK des paquets simples, rien d'autre.
+- uinput (05) : `Controllers<B: Backend>` partagé lecteurs + boucle (`service` le crée, `Readers::start` le reçoit). Manette créée à l'ANNOUNCE dans le thread lecteur (une fois par assoc_id) ; échec de création → warn, réception continue. Écriture en erreur → manette retirée. Boucle : `retain` après `host.retain` (assoc ids lus **avant** le verrou : jamais deux verrous). Mapping/plages xpad, sticks bruts (zone morte aux jeux), nom `Microsoft <modèle>`, `BUS_USB`.
+
+### Validation 05 — ✅ 2026-12-11
+- `uinput-test.sh` : nœud `event16` + `js0`, `ID_INPUT_JOYSTICK`, ACL `uaccess` pour l'utilisateur ; RB relâché au repos (anomalie 04 non reproduite) ; 11 boutons, sticks, gâchettes, croix OK ; suppression extinction/arrêt + recréation OK ; 0 warn.
+- Non testé : jeu réel. Si un jeu/Steam refuse la manette : essayer `BUS_VIRTUAL` (xone).
+
+
 ## Archive STATE 2026-12-11 (étape 05 validée)
 ### Validation 05 — ⏳
 - Lancer `./scripts/uinput-test.sh` → `outputs/summary.txt` (+ `uinput-service.log`, `uinput-evtest.log`).

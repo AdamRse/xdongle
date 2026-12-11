@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Lancement manuel en `sudo` pour l'instant (service automatique : étape 06). Voir `.docs/ROADMAP.md`.
+> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Le service démarre tout seul au branchement du dongle (après `./scripts/install.sh`). Vibrations, Series X|S/Elite : à venir. Voir `.docs/ROADMAP.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -19,94 +19,93 @@ La manette apparaît comme une manette standard, utilisable par les jeux (Steam,
 Pour connaître ton modèle : `lsusb | grep 045e`.
 
 ## Installation
-*Installation complète à venir (étape 06 : scripts, étape 11 : paquet `.deb`).*
+Prérequis : Rust (voir « Reprendre le développement… », étape 3 : `./scripts/setup-dev.sh`), `cabextract` et `curl` pour le firmware.
 
-### Firmware du dongle
-Le firmware du dongle appartient à Microsoft : il n'est **pas** fourni dans ce dépôt. Un script le télécharge depuis la source officielle (Windows Update) et vérifie son empreinte :
-
+Dongle **branché**, dans le dossier du dépôt, en utilisateur normal (le mot de passe sudo est demandé quand il faut) :
 ```bash
-sudo apt install -y cabextract curl
-./scripts/fetch-firmware.sh
+./scripts/install.sh
 ```
+Ce que fait le script :
+1. compile `xdongled` ;
+2. télécharge le firmware Microsoft s'il manque (affiche les conditions d'utilisation et demande ton accord ; `--accept-license` pour ne pas être interrogé ; `--pid 02e6` si le dongle n'est pas branché) ;
+3. installe le programme (`/usr/local/bin/xdongled`), la règle udev (`/etc/udev/rules.d/70-xdongle.rules`) et le service systemd (`/etc/systemd/system/xdongled.service`) ;
+4. écarte le pilote Wi-Fi du noyau `mt76x2u` **pour les seuls dongles Xbox** (`/etc/modprobe.d/xdongle-mt76x2u.conf`, tes autres clés Wi-Fi ne sont pas touchées) ;
+5. démarre le service si le dongle est branché.
 
-- Le dongle doit être branché (le script détecte son modèle). Sinon : `--pid 02e6` (ou `02fe`, `02f9`, `091e`).
-- Le script affiche les conditions d'utilisation Microsoft et demande ton accord (`--accept-license` pour ne pas être interrogé).
-- Le mot de passe sudo est demandé uniquement pour copier le fichier dans `/usr/local/lib/firmware/xdongle/`.
-
-### Vérifier l'installation
-```bash
-cargo build --release
-./target/release/xdongled --probe
-```
-Affiche : dongle détecté, pilote noyau en place, firmware trouvé, droits d'accès. Ne modifie rien.
-
-### Lancer le service (pour l'instant à la main)
-```bash
-sudo ./target/release/xdongled        # ajouter -v pour plus de détails
-```
-- Récupère le dongle (le pilote Wi-Fi du noyau `mt76x2u` est détaché de **ce seul** dongle), charge le firmware Microsoft, initialise la radio.
-- Quand c'est prêt, le message `dongle ready` s'affiche ; la LED du dongle est **éteinte** (elle clignote seulement pendant l'appairage, et reste fixe quand une manette est connectée).
-- `Ctrl+C` arrête proprement (LED et radio éteintes).
-- `sudo` est nécessaire jusqu'à l'étape 06 (règle udev).
-- Option `--firmware <fichier>` pour utiliser un autre fichier firmware.
-- Option `--no-pair-scan` : pendant l'appairage, le dongle reste sur un seul canal radio (par défaut il en change toutes les 2 s tant qu'aucune manette ne répond).
+Ensuite, plus rien à lancer : le service démarre au branchement du dongle (et au démarrage du PC s'il est branché), s'arrête au débranchement, et se relance seul après une mise en veille ou un plantage.
+- Mise à jour : `git pull` puis relancer `./scripts/install.sh`.
+- Vérifier : `xdongled --probe` (installation, service, dongle, firmware ; ne modifie rien).
+- Journaux : `journalctl -u xdongled -f`. État : `systemctl status xdongled`.
+- Quand c'est prêt, la LED du dongle est **éteinte** (elle clignote pendant l'appairage, reste fixe quand une manette est connectée).
+- Sécurité : le service tourne en root mais **bridé** par systemd (aucun privilège particulier, pas de réseau, système en lecture seule, accès limité aux périphériques USB et à `/dev/uinput`).
 
 ### Appairer une manette
-Le service doit tourner (voir ci-dessus). Dans un **autre** terminal :
 ```bash
-sudo ./target/release/xdongled --pair
+xdongled --pair
 ```
-- Ou appuyer sur le bouton du dongle.
+- Pas besoin de `sudo`. Ou appuyer sur le bouton du dongle.
 - La LED du dongle clignote pendant 60 s maximum : pendant ce temps, maintenir le petit bouton d'appairage de la manette (sur la tranche, à côté du port USB) jusqu'à ce que son logo Xbox clignote **vite**.
-- Une fois appairée : LED du dongle **fixe**, message `controller … connected`. Une manette déjà appairée se reconnecte seule en appuyant sur son bouton Xbox.
+- Une fois appairée : LED du dongle **fixe**. Une manette déjà appairée se reconnecte seule en appuyant sur son bouton Xbox.
 
 ### Utiliser la manette dans les jeux
 - Une fois connectée (logo Xbox fixe), la manette apparaît comme une manette Xbox ordinaire (`Microsoft Xbox One S Controller`, etc.) : Steam et les jeux SDL la reconnaissent directement.
-- Elle disparaît quand on l'éteint (bouton Xbox maintenu ~6 s) ou quand le service s'arrête.
-- Vérifier ce qu'elle envoie : `sudo evtest` puis choisir la ligne « Microsoft Xbox … » (`sudo apt install evtest` si besoin).
+- Elle disparaît quand on l'éteint (bouton Xbox maintenu ~6 s) ou quand le service s'arrête (les manettes sont alors éteintes).
+- Après une mise en veille du PC : le dongle est réinitialisé tout seul (quelques secondes), rallumer la manette avec son bouton Xbox.
+- Vérifier ce qu'elle envoie : `sudo evtest` puis choisir la ligne « Microsoft Xbox … ».
 - Zone morte des sticks : laissée aux jeux (réglable dans Steam), comme les pilotes officiels.
+
+### Lancer à la main (développement)
+```bash
+sudo systemctl stop xdongled           # si le service est installé
+cargo build --release
+sudo ./target/release/xdongled -v      # Ctrl+C arrête proprement
+```
+- Option `--firmware <fichier>` pour utiliser un autre fichier firmware.
+- Option `--no-pair-scan` : pendant l'appairage, le dongle reste sur un seul canal radio (par défaut il en change toutes les 2 s tant qu'aucune manette ne répond).
+- Les scripts `uinput-test.sh` et `gip-test.sh` lancent le service à la main : arrêter d'abord le service installé (`sudo systemctl stop xdongled`).
 
 ### Enregistrer les échanges avec la manette (développement)
 ```bash
+sudo systemctl stop xdongled
 sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt
 ```
 Écrit dans le fichier ce que la manette envoie (texte). Sert à écrire les tests des étapes suivantes.
 
 ## Désinstallation
-*Désinstallation complète à venir.* Pour retirer le firmware :
 ```bash
-sudo rm -r /usr/local/lib/firmware/xdongle
+./scripts/uninstall.sh            # garde le firmware
+./scripts/uninstall.sh --purge    # retire aussi le firmware
 ```
-Si la règle de repli `mt76x2u` a été installée (voir Dépannage) :
-```bash
-./scripts/mt76x2u-guard.sh remove
-```
+Arrête le service (manettes et dongle éteints proprement), retire le programme, la règle udev, le service systemd et la règle `mt76x2u` (`--keep-guard` pour la garder). Après débranchement/rebranchement, le dongle redevient une clé Wi-Fi ordinaire.
 
 ## Dépannage
 *Section complétée au fil des étapes.*
 
 - **`xdongled --probe` : « Firmware: not found »** : lancer `./scripts/fetch-firmware.sh`.
-- **`--probe` : « permission denied » sur `/dev/bus/usb/…`** : normal pour l'instant, le dongle n'est accessible qu'en root. Une règle udev (étape 06) corrigera ça.
+- **`--probe` : « Access … root only » (WARN)** : normal, seul le service (root) accède au dongle. En `FAIL` (service non installé) : `./scripts/install.sh`.
+- **Le service ne démarre pas au branchement** : `systemctl status xdongled` et `journalctl -u xdongled -b`. Code de sortie 69 = pas de dongle ou pas de firmware (pas de relance automatique : corriger puis rebrancher). Relancer `./scripts/install.sh` en cas de doute.
+- **Après une mise en veille, la manette ne se reconnecte pas** : attendre ~10 s puis appuyer sur son bouton Xbox ; sinon débrancher/rebrancher le dongle. Transmettre `journalctl -u xdongled -b`.
 - **`fetch-firmware.sh` : « no cab extractor found »** : `sudo apt install cabextract`.
 - **`fetch-firmware.sh` : « checksum mismatch »** : fichier corrompu ou modifié côté Microsoft. Relancer ; si ça persiste, ouvrir un ticket.
-- **`xdongled` : « permission denied on the dongle device node »** : lancer avec `sudo`.
+- **`xdongled` : « permission denied on the dongle device node »** (lancement à la main) : lancer avec `sudo`.
+- **`xdongled` : « Device or resource busy »** (lancement à la main) : le service installé tient déjà le dongle : `sudo systemctl stop xdongled`.
 - **`xdongled` : « timed out waiting for … » ou « did not answer every command »** : débrancher/rebrancher le dongle et relancer. Si ça persiste, le pilote Wi-Fi du noyau reprend sans doute le dongle pendant son redémarrage. Installer la règle de repli (ne vise **que** les dongles Xbox `02e6`/`02fe`, tes autres clés Wi-Fi ne sont pas touchées) :
   ```bash
   ./scripts/mt76x2u-guard.sh install   # demande sudo
   ```
-  puis débrancher/rebrancher le dongle et relancer `sudo xdongled`. État : `./scripts/mt76x2u-guard.sh status`. Retour en arrière : `./scripts/mt76x2u-guard.sh remove`.
-- **`xdongled --pair` : « xdongled is not running »** : lancer d'abord le service (`sudo ./target/release/xdongled`) dans un autre terminal.
-- **`xdongled --pair` : « not allowed to signal the service »** : ajouter `sudo` (le service tourne en root).
-- **« cannot create the gamepad »** dans les journaux : `/dev/uinput` inaccessible. Lancer le service avec `sudo` ; vérifier que le module est chargé (`ls /dev/uinput`, sinon `sudo modprobe uinput`).
+  puis débrancher/rebrancher le dongle (`install.sh` l'installe d'office). État : `./scripts/mt76x2u-guard.sh status`. Retour en arrière : `./scripts/mt76x2u-guard.sh remove`.
+- **`xdongled --pair` : « xdongled is not running »** : brancher le dongle (service installé) ou lancer le service à la main.
+- **`xdongled --pair` : « not allowed to signal the service »** : service lancé à la main sans socket de contrôle : ajouter `sudo`.
+- **« cannot create the gamepad »** dans les journaux : `/dev/uinput` inaccessible. Vérifier que le module est chargé (`ls /dev/uinput`, sinon `sudo modprobe uinput`).
 - **Manette connectée mais absente des jeux** : vérifier qu'elle apparaît dans `sudo evtest`. Si oui, relancer le jeu ou Steam après avoir connecté la manette. Le diagnostic complet : `./scripts/uinput-test.sh`.
 - **Un stick fait dériver le personnage** : augmenter la zone morte dans le jeu ou dans Steam (Paramètres > Manette).
 - **Appairage : rien ne se passe** : maintenir le bouton d'appairage de la manette jusqu'au clignotement rapide de son logo, manette près du dongle. Relancer `--pair` (60 s max). Essayer aussi le service avec `--no-pair-scan` (le dongle reste sur un seul canal radio pendant l'appairage). Si ça persiste : relancer le service avec `-v` et transmettre les logs.
-- **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal, le pilote Wi-Fi du noyau reprend le dongle (sauf si la règle de repli est installée).
+- **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal si la règle `mt76x2u` n'est pas installée (`install.sh` l'installe).
 - **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
 
 ## Reprendre le développement sur une nouvelle machine
 Testé sur Ubuntu 26.04 et Debian 13. Devrait fonctionner sur toute distribution basée sur Debian.
-Tout ce qui compte est dans le dépôt GitHub (code + `.docs/`). Ce qui **n'est pas** dans le dépôt et doit être refait sur chaque machine : outils (Rust…), connexion GitHub, firmware Microsoft, règle de repli `mt76x2u` éventuelle.
+Tout ce qui compte est dans le dépôt GitHub (code + `.docs/`). Ce qui **n'est pas** dans le dépôt et doit être refait sur chaque machine : outils (Rust…), connexion GitHub, firmware Microsoft, installation du service (`./scripts/install.sh`, qui récupère aussi le firmware et pose la règle `mt76x2u`).
 
 ### 1. Connexion à GitHub (avant de cloner)
 Le dépôt est cloné en SSH : il faut une clé SSH reconnue par GitHub. Le plus simple est de passer par `gh`, qui crée et enregistre la clé :
@@ -147,14 +146,13 @@ cargo test --workspace
 ```
 Résultat attendu : aucune erreur, et `test result: ok` pour chaque bloc de tests.
 
-### 5. Firmware du dongle (dongle branché)
-Le firmware n'est jamais dans le dépôt : le récupérer sur la nouvelle machine.
+### 5. Firmware et service (dongle branché)
+Le firmware n'est jamais dans le dépôt : `install.sh` le récupère sur la nouvelle machine.
 ```bash
-./scripts/fetch-firmware.sh
-cargo build --release
-./target/release/xdongled --probe
+./scripts/install.sh
+xdongled --probe
 ```
-Résultat attendu : dongle détecté, firmware trouvé. « permission denied » sur l'accès USB est normal (sans `sudo`).
+Résultat attendu : service installé et en marche, dongle détecté, firmware trouvé.
 
 ### 6. Claude Code
 - Installer Claude Code et se connecter (voir la documentation officielle), puis le lancer **depuis le dossier `xdongle`** : `claude`.
@@ -163,9 +161,10 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-11 : étape 05 validée** : la manette connectée devient une manette virtuelle (uinput) utilisable par les jeux.
+**État au 2026-12-11 : étape 06 codée, validation matérielle en attente** (`./scripts/service-test.sh`) : service automatique (udev + systemd), appairage sans sudo, reprise après veille.
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
+- `./scripts/service-test.sh` (≈ 10 min, sans `sudo`) : installation, branchement/débranchement, appairage sans sudo, veille, plantage simulé, arrêt propre.
 - `./scripts/uinput-test.sh` (≈ 5 min) : manette virtuelle (création, boutons, sticks, gâchettes, suppression, test en jeu facultatif). Installe `evtest` si besoin.
 - `./scripts/gip-test.sh` (≈ 5 min) : dialogue avec la manette (connexion, boutons dans les journaux, appairage).
 
@@ -174,7 +173,8 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`, `gip-test.sh` et `uinput-test.sh` : essais matériels des étapes 04 et 05).
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh` : étapes 04, 05, 06).
+- `dist/` : règle udev et service systemd installés par `install.sh`.
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).
 
