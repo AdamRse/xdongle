@@ -1,9 +1,14 @@
 //! Service mode: bring the dongle up, run pairing and controller
 //! associations until SIGINT/SIGTERM, then stop it cleanly.
 //!
+//! The dongle is brought up again from scratch after a system resume or
+//! when it disappears and comes back within [`REAPPEAR_TIMEOUT`] (USB reset
+//! on resume); if it stays away, the service ends successfully.
+//!
 //! Threads: two USB readers ([`Readers`]), one signal forwarder, and this
 //! one, which owns the dongle and runs events and timers one at a time.
 
+use std::fmt;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -15,6 +20,7 @@ use crate::control::{self, Control};
 use crate::controllers::Controllers;
 use crate::gamepad::{Backend, Uinput};
 use crate::readers::{Msg, Readers};
+use crate::resume::{self, SuspendWatch};
 use anyhow::{Context, anyhow};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
@@ -36,6 +42,27 @@ const REENUM_SETTLE: Duration = Duration::from_millis(200);
 const EVENT_QUEUE: usize = 64;
 /// Time for the POWER off packets to leave before the clients are removed.
 const POWER_OFF_GRACE: Duration = Duration::from_millis(100);
+/// How often the event loop checks for a system resume.
+const RESUME_CHECK: Duration = Duration::from_secs(2);
+/// Wait for a lost dongle to come back (USB reset on resume).
+const REAPPEAR_TIMEOUT: Duration = Duration::from_secs(10);
+const REAPPEAR_POLL: Duration = Duration::from_millis(500);
+
+/// Exit status when nothing can be done until the user acts (no dongle, no
+/// firmware): systemd must not restart the service (`RestartPreventExitStatus`).
+pub const EXIT_UNAVAILABLE: u8 = 69;
+
+/// Error meaning "nothing to run": see [`EXIT_UNAVAILABLE`].
+#[derive(Debug)]
+pub struct Unavailable(String);
+
+impl fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unavailable {}
 
 const GUARD_HINT: &str = "if this persists, the kernel Wi-Fi driver mt76x2u may be taking \
      the dongle back: run `sudo scripts/mt76x2u-guard.sh install`, then unplug and replug \
@@ -48,6 +75,8 @@ enum End {
     Stopped,
     /// The dongle is gone.
     Unplugged,
+    /// The system was suspended: the dongle state is unknown.
+    Resumed,
 }
 
 /// Run the service until a stop signal.
@@ -96,7 +125,29 @@ pub fn run(
         })
         .transpose()?;
 
-    let result = run_dongle(firmware_override, channel_scan, &tx, &rx, capture.as_ref());
+    let result = loop {
+        match run_dongle(firmware_override, channel_scan, &tx, &rx, capture.as_ref()) {
+            Ok(End::Stopped) => break Ok(()),
+            Ok(lost) => {
+                if lost == End::Resumed {
+                    log::info!("system resumed, bringing the dongle up again");
+                } else {
+                    log::info!("dongle lost, waiting up to {REAPPEAR_TIMEOUT:?} for it");
+                }
+                match wait_dongle(&rx, REAPPEAR_TIMEOUT, || {
+                    usb::list_dongles().is_ok_and(|d| !d.is_empty())
+                }) {
+                    Wait::Found => {}
+                    Wait::Stopped => break Ok(()),
+                    Wait::Gone => {
+                        log::info!("dongle unplugged, stopping");
+                        break Ok(());
+                    }
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
 
     if let Some(c) = control {
         c.stop();
@@ -117,7 +168,7 @@ fn run_dongle(
     tx: &mpsc::SyncSender<Msg>,
     rx: &Receiver<Msg>,
     capture: Option<&Arc<Capture>>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<End> {
     let dongle = pick_dongle()?;
     let data = read_firmware(&dongle, firmware_override)?;
     let fw = Firmware::parse(&data)?;
@@ -176,17 +227,19 @@ fn run_dongle(
                 MacFmt(&mt.address()),
                 mt.channel().map_or(0, |c| c.index)
             );
+            let mut watch = SuspendWatch::new(resume::suspended_total());
             event_loop(
                 &mut dongle,
                 &mut host,
                 &pads,
                 rx,
                 capture.map(AsRef::as_ref),
+                &mut || watch.resumed(resume::suspended_total()),
             )
         }
     };
 
-    let result = match end {
+    match end {
         End::Stopped => {
             // Turn the controllers off first, as Windows and xone do.
             let (n, result) = sending(&mut dongle, |send| {
@@ -205,12 +258,54 @@ fn run_dongle(
             // Keep reading while the MCU runs the shutdown commands.
             thread::sleep(SHUTDOWN_GRACE);
             log::info!("dongle stopped");
-            Ok(())
         }
-        End::Unplugged => Err(anyhow!("the dongle was unplugged")),
-    };
+        // Nothing to send to a dongle that is gone or in an unknown state.
+        End::Unplugged | End::Resumed => {}
+    }
     readers.stop();
-    result
+    Ok(end)
+}
+
+/// Outcome of [`wait_dongle`].
+#[derive(Debug, PartialEq, Eq)]
+enum Wait {
+    /// A dongle is there; stale messages were dropped.
+    Found,
+    /// Stop requested meanwhile.
+    Stopped,
+    /// No dongle within the timeout.
+    Gone,
+}
+
+/// Wait for a dongle (`present`) while honouring stop signals; drop the
+/// messages left by the previous readers so they do not reach the next run.
+fn wait_dongle(rx: &Receiver<Msg>, timeout: Duration, mut present: impl FnMut() -> bool) -> Wait {
+    let deadline = Instant::now() + timeout;
+    loop {
+        // Drain first: a stop request wins over a dongle found.
+        loop {
+            match rx.try_recv() {
+                Ok(Msg::Signal(SIGUSR1) | Msg::Pair) => {
+                    log::info!("pairing request ignored: the dongle is not ready");
+                }
+                Ok(Msg::Signal(sig)) => {
+                    log::info!("signal {sig} received, stopping");
+                    return Wait::Stopped;
+                }
+                Ok(_) => {}
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => return Wait::Stopped,
+            }
+        }
+        if present() {
+            return Wait::Found;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return Wait::Gone;
+        }
+        thread::sleep(REAPPEAR_POLL.min(deadline - now));
+    }
 }
 
 /// Run events and timers until a stop signal or the dongle disappears.
@@ -220,23 +315,22 @@ fn event_loop<T: UsbTransport, B: Backend>(
     pads: &Mutex<Controllers<B>>,
     rx: &Receiver<Msg>,
     capture: Option<&Capture>,
+    resumed: &mut dyn FnMut() -> bool,
 ) -> End {
     loop {
-        let deadline = match (dongle.next_deadline(), host.next_deadline()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
+        // Woken at least every RESUME_CHECK to notice a resume.
+        let deadline = [dongle.next_deadline(), host.next_deadline()]
+            .into_iter()
+            .flatten()
+            .fold(Instant::now() + RESUME_CHECK, Instant::min);
+        let msg = match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(m) => Some(m),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return End::Stopped,
         };
-        let msg = match deadline {
-            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
-                Ok(m) => Some(m),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return End::Stopped,
-            },
-            None => match rx.recv() {
-                Ok(m) => Some(m),
-                Err(_) => return End::Stopped,
-            },
-        };
+        if resumed() {
+            return End::Resumed;
+        }
         let result = match msg {
             Some(Msg::Signal(SIGUSR1) | Msg::Pair) => {
                 log::info!("pairing requested");
@@ -338,9 +432,10 @@ fn step(result: Result<(), Mt76Error>) -> Option<End> {
 fn pick_dongle() -> anyhow::Result<DongleInfo> {
     let mut dongles = usb::list_dongles()?;
     if dongles.is_empty() {
-        return Err(anyhow!(
-            "no supported dongle found (plug it in; `xdongled --probe` for details)"
-        ));
+        return Err(Unavailable(
+            "no supported dongle found (plug it in; `xdongled --probe` for details)".into(),
+        )
+        .into());
     }
     if dongles.len() > 1 {
         log::warn!(
@@ -364,11 +459,11 @@ fn pick_dongle() -> anyhow::Result<DongleInfo> {
 fn read_firmware(d: &DongleInfo, override_path: Option<&Path>) -> anyhow::Result<Vec<u8>> {
     let candidates = firmware::search_paths(d.model, override_path);
     let path = firmware::find_existing(&candidates).ok_or_else(|| {
-        anyhow!(
+        Unavailable(format!(
             "no firmware found for dongle {:04x}: run ./scripts/fetch-firmware.sh \
              or pass --firmware <file>",
             d.model.product_id
-        )
+        ))
     })?;
     log::info!("firmware {}", path.display());
     Ok(firmware::load(path)?)
@@ -416,7 +511,9 @@ fn wait_reenumeration(old: &DongleInfo) -> Result<DongleInfo, UsbError> {
 fn explain(e: Mt76Error) -> anyhow::Error {
     let hint = match &e {
         Mt76Error::Usb(UsbError::PermissionDenied) => {
-            "run as root (`sudo xdongled`); udev rules come later".to_owned()
+            "run as root (`sudo xdongled`), or let the installed service do it \
+             (scripts/install.sh)"
+                .to_owned()
         }
         Mt76Error::Usb(UsbError::Busy) => {
             "another program uses the dongle (another xdongled, xow, xone?)".to_owned()

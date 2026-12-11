@@ -44,7 +44,14 @@ fn loop_pairs_on_sigusr1_and_stops_on_sigterm() {
     let (tx, rx) = mpsc::sync_channel(8);
     send(&tx, &[Msg::Signal(SIGUSR1), Msg::Signal(SIGTERM)]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
+        event_loop(
+            &mut dongle,
+            &mut Host::new(),
+            &pads(),
+            &rx,
+            None,
+            &mut || false
+        ),
         End::Stopped
     );
     assert!(dongle.is_pairing());
@@ -58,7 +65,14 @@ fn loop_pairs_on_control_request() {
     let (tx, rx) = mpsc::sync_channel(8);
     send(&tx, &[Msg::Pair, Msg::Signal(SIGINT)]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
+        event_loop(
+            &mut dongle,
+            &mut Host::new(),
+            &pads(),
+            &rx,
+            None,
+            &mut || false
+        ),
         End::Stopped
     );
     assert!(dongle.is_pairing());
@@ -70,7 +84,14 @@ fn loop_ends_when_unplugged() {
     let (tx, rx) = mpsc::sync_channel(8);
     send(&tx, &[Msg::Disconnected]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
+        event_loop(
+            &mut dongle,
+            &mut Host::new(),
+            &pads(),
+            &rx,
+            None,
+            &mut || false
+        ),
         End::Unplugged
     );
 
@@ -78,7 +99,14 @@ fn loop_ends_when_unplugged() {
     m.push_bulk_out_error(UsbError::Disconnected);
     send(&tx, &[Msg::Dongle(Event::Button)]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
+        event_loop(
+            &mut dongle,
+            &mut Host::new(),
+            &pads(),
+            &rx,
+            None,
+            &mut || false
+        ),
         End::Unplugged
     );
 }
@@ -90,7 +118,14 @@ fn loop_survives_command_errors() {
     m.push_bulk_out_error(UsbError::Stall);
     send(&tx, &[Msg::Dongle(Event::Button), Msg::Signal(SIGINT)]);
     assert_eq!(
-        event_loop(&mut dongle, &mut Host::new(), &pads(), &rx, None),
+        event_loop(
+            &mut dongle,
+            &mut Host::new(),
+            &pads(),
+            &rx,
+            None,
+            &mut || false
+        ),
         End::Stopped
     );
 }
@@ -124,9 +159,56 @@ fn gip_events_of_unknown_clients_are_dropped() {
         ],
     );
     assert_eq!(
-        event_loop(&mut dongle, &mut host, &pads(), &rx, None),
+        event_loop(&mut dongle, &mut host, &pads(), &rx, None, &mut || false),
         End::Stopped
     );
     assert!(m.take_ops().is_empty());
     assert_eq!(host.next_deadline(), None);
+}
+
+#[test]
+fn loop_ends_on_resume() {
+    let (_m, mut dongle) = mock_dongle();
+    let (tx, rx) = mpsc::sync_channel(8);
+    send(&tx, &[Msg::Dongle(Event::Button)]);
+    let mut checks = 0;
+    let end = event_loop(
+        &mut dongle,
+        &mut Host::new(),
+        &pads(),
+        &rx,
+        None,
+        &mut || {
+            checks += 1;
+            checks == 2
+        },
+    );
+    assert_eq!(end, End::Resumed);
+}
+
+#[test]
+fn wait_finds_dongle_and_drops_stale_messages() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    send(
+        &tx,
+        &[Msg::Disconnected, Msg::Pair, Msg::Dongle(Event::Button)],
+    );
+    let mut polls = 0;
+    let wait = wait_dongle(&rx, Duration::from_secs(5), || {
+        polls += 1;
+        polls == 2
+    });
+    assert_eq!(wait, Wait::Found);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn wait_stops_on_signal_or_gives_up() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    send(&tx, &[Msg::Disconnected, Msg::Signal(SIGTERM)]);
+    assert_eq!(
+        wait_dongle(&rx, Duration::from_secs(5), || true),
+        Wait::Stopped
+    );
+    assert_eq!(wait_dongle(&rx, Duration::ZERO, || false), Wait::Gone);
 }
