@@ -1,19 +1,20 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11. Étape 05 validée ; étape 06 (service système) **validée**. Prochaine : 07 (performance).
-Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquement.
+Dernière mise à jour : 2026-12-12. Étape 06 validée ; étape 07 (performance) **codée**, validation matérielle en attente (`scripts/perf-test.sh`).
+Archives : `HISTORY.md` (`grep -n` uniquement).
 
-## Validation 06 — ✅ 2026-12-12
-- Essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre OK. Sandbox sans capacité OK (security 2.9).
-- Essai 2 `--warm` : 0 échec service ; 1 retry interne (après SIGKILL). POWER_SAVING_OP (20) à chaud : jamais de réponse, sans effet.
-- Ouvert : warn « did not answer every command… mt76x2u » trompeur après un reset à chaud (garde installée) ; cause de la 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
+## Étape 07 — en cours
+- Fait : 0 allocation sur le chemin d'entrée (test) ; latence mesurée en continu (`stats`, SPECS « Performance »).
+- `evdev` `emit` : 0 allocation, 2 `write` ; fusion refusée (choix utilisateur).
+- À faire : `perf-test.sh` → reporter CPU, réveils/s, latence ; clore 07.
+- Ouvert (06) : warn « did not answer every command… mt76x2u » trompeur après reset à chaud ; cause 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
 - `xdongle-core` : `usb`, `mt76` (regs, message, mcu, boot, radio, `client` public, `testing::FakeChip`), `wlan` (`rx`, `clients`, `dongle`), `gip` :
   - `header` (varint, en-tête pair, itérateur `Packets`), `packet` (`OutPacket` taille fixe `Copy`, `Sequence`), `report` (Announce, Status/Battery, Identify, InputReport, Guide, `Buttons`), `receiver` (chunks, ACK → `Notice`), `host` (`Host` : handshake, minuteries, power off).
-- `xdongled` : `cli`, `service` (boucle d'événements + `Host`, boucle de ré-init, `Unavailable` → code 69), `control` (socket `/run/xdongle/control`), `resume` (`SuspendWatch`), `readers` (threads EP → `controllers`), `controllers` (réception GIP par client, logs, manettes virtuelles), `gamepad` (uinput : `Backend`/`Pad`, `Uinput`, `Gamepad`, `testing::FakeBackend`), `pair`, `capture`, `probe`.
-- Tests : 153 (core 111, xdongled 42).
-- `dist/` : règle udev + unité systemd ; `scripts/install.sh`, `uninstall.sh`, `service-test.sh`.
+- `xdongled` : `cli`, `stats` (latence), `alloc_count` (tests), `service` (boucle d'événements + `Host`, boucle de ré-init, `Unavailable` → code 69), `control` (socket `/run/xdongle/control`), `resume` (`SuspendWatch`), `readers` (threads EP → `controllers`), `controllers` (réception GIP par client, logs, manettes virtuelles), `gamepad` (uinput : `Backend`/`Pad`, `Uinput`, `Gamepad`, `testing::FakeBackend`), `pair`, `capture`, `probe`.
+- Tests : 158 (core 111, xdongled 47).
+- `dist/` : règle udev + unité systemd ; `scripts/install.sh`, `uninstall.sh`, `service-test.sh`, `perf-test.sh`.
 
 ## Décisions
 - Appairage : `xdongled --pair` → socket (0666, seul `pair` accepté, `Msg::Pair`) ; repli SIGUSR1. Bouton du dongle. Rotation de canal comme xone.

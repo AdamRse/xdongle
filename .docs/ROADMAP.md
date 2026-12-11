@@ -72,10 +72,11 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Init à chaud KO à la 1ʳᵉ tentative (relance systemd) → retry interne ×3 ; vérifié `service-test.sh --warm` (0 échec). ✅ 2026-12-12
 - Si la sandbox bloque (EPERM sur usbfs/uinput) : retirer `CapabilityBoundingSet=` vide en premier.
 
-## 07 — Performance 🔲
-- Audit zéro allocation dans la boucle d'entrée (allocateur instrumenté en test).
-- Mesure latence ajoutée (< 1 ms) et CPU au repos (~0 %).
-- Optimisations éventuelles ; résultats dans `STATE.md`.
+## 07 — Performance 🔄 (codée, validation matérielle en attente)
+- Audit zéro allocation dans la boucle d'entrée : allocateur de comptage (tests), 500 trames d'entrée simulées → 0 allocation. ✅
+- Latence ajoutée mesurée en continu (fin lecture USB → fin écriture uinput) : résumé au journal à l'arrêt, toutes les 5 min en `-v`. ✅
+- CPU au repos / en utilisation + réveils : `scripts/perf-test.sh`. Validation : latence moyenne < 1 ms, CPU repos ~0 %.
+- Optimisations : écriture uinput fusionnée (1 syscall au lieu de 2) **refusée** (choix utilisateur) ; autres selon mesures.
 
 ## 08 — Vibrations 🔲
 - `FF_RUMBLE` uinput → GIP RUMBLE (moteurs + gâchettes), coalescence ≥ 10 ms (PROTOCOL §5).

@@ -98,6 +98,7 @@ Arrête le service (manettes et dongle éteints proprement), retire le programme
 - **`xdongled --pair` : « not allowed to signal the service »** : service lancé à la main sans socket de contrôle : ajouter `sudo`.
 - **« cannot create the gamepad »** dans les journaux : `/dev/uinput` inaccessible. Vérifier que le module est chargé (`ls /dev/uinput`, sinon `sudo modprobe uinput`).
 - **Manette connectée mais absente des jeux** : vérifier qu'elle apparaît dans `sudo evtest`. Si oui, relancer le jeu ou Steam après avoir connecté la manette. Le diagnostic complet : `./scripts/uinput-test.sh`.
+- **Retard ressenti sur la manette** : à l'arrêt du service, le journal donne le délai ajouté par Xdongle (`journalctl -u xdongled -b | grep latency`) : moyenne attendue bien sous 1 ms. Avec `-v`, le résumé est aussi écrit toutes les 5 minutes. Mesure complète (CPU au repos, latence) : `./scripts/perf-test.sh`.
 - **Un stick fait dériver le personnage** : augmenter la zone morte dans le jeu ou dans Steam (Paramètres > Manette).
 - **Appairage : rien ne se passe** : maintenir le bouton d'appairage de la manette jusqu'au clignotement rapide de son logo, manette près du dongle. Relancer `--pair` (60 s max). Essayer aussi le service avec `--no-pair-scan` (le dongle reste sur un seul canal radio pendant l'appairage). Si ça persiste : relancer le service avec `-v` et transmettre les logs.
 - **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal si la règle `mt76x2u` n'est pas installée (`install.sh` l'installe).
@@ -161,9 +162,10 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-12 : étape 06 validée** : service automatique (udev + systemd), appairage sans sudo, reprise après veille. Prochaine : étape 07 (performance).
+**État au 2026-12-12 : étape 07 (performance) codée**, validation matérielle (`perf-test.sh`) en attente. Étape 06 validée : service automatique (udev + systemd), appairage sans sudo, reprise après veille.
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
+- `./scripts/perf-test.sh` (≈ 4 min) : installe la version en cours, mesure le CPU du service au repos puis en utilisation, et la latence ajoutée.
 - `./scripts/service-test.sh` (≈ 10 min ; `--warm` ≈ 5 min : veille, plantage, arrêt) : installation, branchement/débranchement, appairage sans sudo, veille, plantage simulé, arrêt propre.
 - `./scripts/uinput-test.sh` (≈ 5 min) : manette virtuelle (création, boutons, sticks, gâchettes, suppression, test en jeu facultatif). Installe `evtest` si besoin.
 - `./scripts/gip-test.sh` (≈ 5 min) : dialogue avec la manette (connexion, boutons dans les journaux, appairage).
@@ -173,7 +175,7 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh` : étapes 04, 05, 06).
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh` : étapes 04, 05, 06, 07).
 - `dist/` : règle udev et service systemd installés par `install.sh`.
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).

@@ -3,6 +3,10 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-12 (étape 07 codée)
+- Validation 06 ✅ 2026-12-12 — essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre OK ; sandbox sans capacité OK (security 2.9).
+- Essai 2 `--warm` : 0 échec service ; 1 retry interne (après SIGKILL). POWER_SAVING_OP (20) à chaud : jamais de réponse, sans effet.
+
 ## Archive STATE 2026-12-12 (étape 06 validée)
 ### Validation 06 — 🔄 essai 1 OK (2026-12-12), essai 2 `--warm` en attente
 - Essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre : **OK**. Sandbox sans capacité OK (security 2.9).
