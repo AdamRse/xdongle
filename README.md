@@ -161,10 +161,10 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-11 : étape 06 codée, validation matérielle en attente** (`./scripts/service-test.sh`) : service automatique (udev + systemd), appairage sans sudo, reprise après veille.
+**État au 2026-12-12 : étape 06 validée** : service automatique (udev + systemd), appairage sans sudo, reprise après veille. Prochaine : étape 07 (performance).
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
-- `./scripts/service-test.sh` (≈ 10 min, sans `sudo`) : installation, branchement/débranchement, appairage sans sudo, veille, plantage simulé, arrêt propre.
+- `./scripts/service-test.sh` (≈ 10 min ; `--warm` ≈ 5 min : veille, plantage, arrêt) : installation, branchement/débranchement, appairage sans sudo, veille, plantage simulé, arrêt propre.
 - `./scripts/uinput-test.sh` (≈ 5 min) : manette virtuelle (création, boutons, sticks, gâchettes, suppression, test en jeu facultatif). Installe `evtest` si besoin.
 - `./scripts/gip-test.sh` (≈ 5 min) : dialogue avec la manette (connexion, boutons dans les journaux, appairage).
 
