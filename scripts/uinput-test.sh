@@ -106,7 +106,7 @@ wait_file() {
 # Event node of the virtual gamepad (empty if none).
 gamepad_node() {
     awk '/^N: Name="Microsoft Xbox/ { found = 1 }
-         found && /^H: Handlers=/ { for (i = 1; i <= NF; i++) if ($i ~ /^event/) print "/dev/input/" $i; exit }
+         found && /^H: Handlers=/ { sub(/^Handlers=/, "", $2); for (i = 2; i <= NF; i++) if ($i ~ /^event/) print "/dev/input/" $i; exit }
          /^$/ { found = 0 }' /proc/bus/input/devices
 }
 
