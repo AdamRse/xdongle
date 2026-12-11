@@ -68,7 +68,8 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Veille/reprise : détection BOOTTIME/MONOTONIC + ré-init complète ; dongle perdu → attente 10 s → ré-init (choix utilisateur ; pas de logind). ✅
 - `scripts/install.sh` / `uninstall.sh` (firmware, garde `mt76x2u` d'office, `/usr/local`). ✅
 - `--probe` : installation + service. ✅
-- **Validation** : `./scripts/service-test.sh` → install, débranchement/rebranchement, `--pair` sans sudo, veille, SIGKILL, arrêt propre. ⏳
+- **Validation** : `./scripts/service-test.sh` → install, débranchement/rebranchement, `--pair` sans sudo, veille, SIGKILL, arrêt propre. ✅ 2026-12-12 (essai 1).
+- Init à chaud KO à la 1ʳᵉ tentative (relance systemd) → retry interne ×3 ; vérification `service-test.sh --warm`. ⏳
 - Si la sandbox bloque (EPERM sur usbfs/uinput) : retirer `CapabilityBoundingSet=` vide en premier.
 
 ## 07 — Performance 🔲

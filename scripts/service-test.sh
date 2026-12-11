@@ -12,11 +12,16 @@
 # Instructions are shown in French; the user answers closed questions.
 # Logs and answers go to outputs/ (summary in outputs/summary.txt).
 #
+# --warm: shorter run (install, controller, suspend, crash, stop) to check
+# the init after the reset of a running firmware.
+#
 # Run it as a normal user; sudo is asked when needed.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 [[ $EUID -ne 0 ]] || { echo "Lance ce script sans sudo (il le demandera)."; exit 1; }
+warm=0
+[[ "${1:-}" != "--warm" ]] || warm=1
 
 OUT="outputs"
 mkdir -p "$OUT"
@@ -66,6 +71,8 @@ not_active() { ! active; }
 
 finish() {
     journal >"$OUT/service-journal.log" 2>&1 || true
+    record init_retries "$(grep -c 'trying again' "$OUT/service-journal.log" || true)"
+    record service_failures "$(grep -c 'status=1/FAILURE' "$OUT/service-journal.log" || true)"
     /usr/local/bin/xdongled --probe >"$OUT/service-probe.log" 2>&1 || true
     systemd-analyze security xdongled.service >"$OUT/service-security.log" 2>&1 || true
     echo
@@ -93,12 +100,13 @@ else
 fi
 check started 20 log_has "dongle ready"
 
+if [[ $warm -eq 0 ]]; then
 # 2. Unplug / replug.
 say "2/7 Débranchement / rebranchement"
 pause "Débranche le dongle, puis"
 check stop_on_unplug 20 not_active
-pause "Rebranche le dongle, puis"
 t_replug="$(date +%s)"
+pause "Rebranche le dongle, puis"
 check start_on_replug 30 active
 replug_ready() { sudo journalctl -u xdongled.service --since "@$t_replug" --no-pager -o cat | grep -q "dongle ready"; }
 check ready_after_replug 30 replug_ready
@@ -111,6 +119,7 @@ else
     record pair_command ko
 fi
 ask pair_led_blinks "La LED du dongle clignote-t-elle ?" || true
+fi
 
 # 4. Controller.
 say "4/7 Manette"

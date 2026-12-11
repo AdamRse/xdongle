@@ -3,6 +3,12 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-12 (étape 06 essai 1)
+### Validation 06 — ⏳
+- `./scripts/service-test.sh` (utilisateur, sudo demandé) → `outputs/summary.txt` (ok/ko auto, o/n utilisateur) + `service-journal.log`, `service-probe.log`, `service-security.log`, `service-install.log`, `service-pair.log`.
+- Points à risque : sandbox sans capacité (EPERM usbfs/uinput ?), ré-init après veille (chemin « firmware déjà chargé » de l'étape 02 : reset), `udevadm trigger` au premier démarrage, socket après SIGKILL.
+
+
 ## Archive STATE 2026-12-11 (étape 06 codée)
 ### Décisions retirées (toujours en vigueur, détail)
 - GIP réception : threads lecteurs, `controllers::Controllers` partagé (Mutex ; 16 `Receiver`, 4 Kio préalloués chacun). Entrées : décodées et loguées (`-v` boutons, `-vv` tout), sans allocation ni passage par la file.
