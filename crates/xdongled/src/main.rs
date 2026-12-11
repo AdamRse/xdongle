@@ -1,5 +1,7 @@
 //! Xdongle service entry point.
 
+#[cfg(test)]
+mod alloc_count;
 mod capture;
 mod cli;
 mod control;

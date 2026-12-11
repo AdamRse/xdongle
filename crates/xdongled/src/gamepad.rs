@@ -214,6 +214,32 @@ pub mod testing {
         }
     }
 
+    /// A device that only counts events: no allocation, for the hot path
+    /// checks.
+    #[derive(Debug, Default)]
+    pub struct CountingPad {
+        pub events: usize,
+    }
+
+    impl Pad for CountingPad {
+        fn emit(&mut self, events: &[InputEvent]) -> io::Result<()> {
+            self.events += events.len();
+            Ok(())
+        }
+    }
+
+    /// Creates [`CountingPad`]s.
+    #[derive(Debug, Default)]
+    pub struct CountingBackend;
+
+    impl Backend for CountingBackend {
+        type Pad = CountingPad;
+
+        fn create(&mut self, _: &Announce) -> io::Result<CountingPad> {
+            Ok(CountingPad::default())
+        }
+    }
+
     /// Creates [`FakePad`]s; fails while `fail` is set.
     #[derive(Debug, Default)]
     pub struct FakeBackend {
