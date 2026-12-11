@@ -5,7 +5,7 @@ Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquemen
 
 ## Validation 06 — ✅ 2026-12-12
 - Essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre OK. Sandbox sans capacité OK (security 2.9).
-- Essai 2 `--warm` : 0 échec service ; 1 retry interne (après SIGKILL). Init à chaud : POWER_SAVING_OP (20) toujours sans réponse, sans conséquence.
+- Essai 2 `--warm` : 0 échec service ; 1 retry interne (après SIGKILL). POWER_SAVING_OP (20) à chaud : jamais de réponse, sans effet.
 - Ouvert : warn « did not answer every command… mt76x2u » trompeur après un reset à chaud (garde installée) ; cause de la 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
