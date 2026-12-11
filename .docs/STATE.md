@@ -1,18 +1,15 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11. Étape 03 codée, **appairage manette en échec**. Essai scripté `sudo ./scripts/pairing-test.sh` en attente (résultats dans `outputs/`). Étape 04 seulement après un appairage réussi.
+Dernière mise à jour : 2026-12-11. Étape 03 **validée** (manette connectée). Prochaine : étape 04 (GIP).
 Détails des essais passés : `HISTORY.md` (archive 2026-12-11), à consulter par `grep -n` uniquement.
 
-## Validation 03 — en cours
-- Ubuntu 26.04 : init OK, `--pair` OK (LED clignote). **Aucune trame manette vue** (3 essais), seulement la rotation de canal puis `no controller paired within 60 s`.
-- Hypothèses, dans l'ordre :
-  1. Rotation de canal (xone `78a5bbf`, expérimentale ; xow : canal fixe, octet canal du beacon = 0). Corrigé : beacon réécrit à chaque rotation ; `--no-pair-scan` = canal fixe.
-  2. Beacon non émis → `iw scan` depuis `wlp2s0` (fait par le script).
-  3. xow `writeBeacon` : lit-modifie `BEACON_TIME_CFG` + `CALIBRATION_OP RXDCOC 0` après écriture ; xone non. Piste si 1-2 négatifs.
-- `scripts/pairing-test.sh` (root) : essais `a` (rotation) puis `b` (`--no-pair-scan`) → `outputs/{summary,log-X,iw-X,capture-X}.txt`.
-- Diagnostics `-v` en appairage : trames de gestion (hors beacons), données d'inconnus, demandes d'association, PAIR_REQ, commandes client.
-- Debian 13 (autre machine) : sans `firmware-misc-nonfree`, `mt76x2u` peut bloquer la FCE → `timed out waiting for firmware chunk DMA`. Remède : `./scripts/mt76x2u-guard.sh install` + rebrancher. Décision guard dans `install.sh` : étape 06.
-- Non vérifié sur matériel : LED éteinte après lecture continue (essai 3 de l'étape 02), capture.
+## Validation 03 — ✅ 2026-12-11 (commit `0568047`)
+- Cause de l'échec : `mt76x2u` prenait le dongle au branchement → puce patchée par le noyau, RX OK mais **aucune émission** (beacon invisible). Remède : `mt76x2u-guard.sh install` + rebranchement (fait par `pairing-test.sh`).
+- Essais a (rotation) et b (`--no-pair-scan`) : beacon vu par `iw scan`, `controller … connected` ~2-3 s après `--pair`, `is talking`, 53-54 trames de données, aucun WARN.
+- Manette déjà appairée à ce dongle : reconnexion sans bouton d'appairage. Appairage d'une manette neuve (bouton) non testé.
+- LED éteinte au démarrage sans client : OK (essai 3 étape 02 validé).
+- Capture de référence (non commitée, ignorée par git) : `outputs/capture-03-reference.txt`.
+- Guard obligatoire → à intégrer à `install.sh` (étape 06).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
 - `xdongle-core` : `usb` (trait `UsbTransport`, nusb, mock), `mt76` (regs, message, mcu, boot, radio, client, `testing::FakeChip`), `wlan` (`rx` parseur sans allocation, `clients` table 16 WCID, `dongle` logique xone : appairage 60 s, rotation 2 s, garde-fou 30 s, LED).
