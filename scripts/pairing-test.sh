@@ -7,6 +7,10 @@
 # on the air, waits for a controller, stops the service and keeps every
 # output in one directory.
 #
+# Before the trials it keeps the kernel driver mt76x2u away from the dongle
+# (it applies its own ROM patch and firmware to the chip, which xone and xow
+# both prevent) and has the dongle replugged so that the chip starts cold.
+#
 # Trials: "a" = default (channel scan while pairing), "b" = --no-pair-scan.
 # Run it as a normal user: it builds the release binary, then restarts
 # itself with sudo (the service needs root until step 06).
@@ -71,6 +75,44 @@ give_back() {
     [[ -n "$owner" ]] && chown -R "$owner:" "$OUT" 2>/dev/null || true
 }
 
+# Sysfs directory of the plugged dongle, empty if none.
+dongle_dev() {
+    local d
+    for d in /sys/bus/usb/devices/*; do
+        [[ -f "$d/idVendor" ]] || continue
+        [[ "$(<"$d/idVendor")" == 045e ]] || continue
+        case "$(<"$d/idProduct")" in 02e6 | 02fe) echo "$d"; return ;; esac
+    done
+}
+
+# Kernel drivers bound to the dongle interfaces ("none" if free).
+dongle_drivers() {
+    local dev="$1" i out=""
+    for i in "$dev":*; do
+        [[ -L "$i/driver" ]] && out+="$(basename "$(readlink "$i/driver")") "
+    done
+    echo "${out:-none}"
+}
+
+keep_kernel_driver_away() {
+    local dev drivers i
+    # Rule + unload (undo: scripts/mt76x2u-guard.sh remove).
+    scripts/mt76x2u-guard.sh install | grep -v '^Now unplug' || true
+    echo
+    echo ">>> UNPLUG the dongle, wait 3 s, PLUG it back in, then press Enter."
+    read -r
+    for ((i = 0; i < 15; i++)); do
+        dev=$(dongle_dev)
+        [[ -n "$dev" ]] && break
+        sleep 1
+    done
+    [[ -n "$dev" ]] || die "dongle not found after replug"
+    sleep 2
+    drivers=$(dongle_drivers "$dev")
+    echo "kernel driver on the dongle: $drivers"
+    echo "kernel driver on the dongle after replug: $drivers" >>"$summary"
+}
+
 summary="$OUT/summary.txt"
 {
     echo "date: $(date -Iseconds)"
@@ -79,6 +121,7 @@ summary="$OUT/summary.txt"
     echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
     echo "wifi card: ${IFACE:-none}"
 } >"$summary"
+keep_kernel_driver_away
 
 # Wait until the log contains a pattern or the process ends.
 wait_for() {
