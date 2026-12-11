@@ -84,9 +84,11 @@
 - Cible : Debian/Ubuntu/Mint en priorité (testé : Ubuntu 26.04, noyau 7.0).
 
 ## Exposition uinput (étape 05)
-- Identité : VID/PID/version de la manette (paquet Announce) → reconnue nativement par SDL/Steam comme manette Xbox One.
-- Nom : `Microsoft Xbox One Controller` (ajusté selon PID).
-- Mapping (identique xpad/xone) : `BTN_A/B/X/Y`, `BTN_TL/TR`, `BTN_THUMBL/R`, `BTN_START` (Menu), `BTN_SELECT` (View), `BTN_MODE` (Guide), `ABS_X/Y/RX/RY` (−32768..32767, Y inversés), `ABS_Z/RZ` (0..1023), `ABS_HAT0X/Y` (croix). Series : `KEY_RECORD` (Partage). Elite : `BTN_GRIPL/L2/R/R2` (palettes).
+- Identité : VID/PID de la manette (paquet Announce), version = firmware majeur.mineur (`0x0301`), bus `BUS_USB` (comme xpad ; xone : `BUS_VIRTUAL`, repli possible si un jeu la refuse) → reconnue nativement par SDL/Steam comme manette Xbox One.
+- Nom : `Microsoft ` + modèle selon PID (`Announce::model`, ex. `Microsoft Xbox One S Controller` ; inconnu : `Microsoft Xbox Controller`).
+- Sticks bruts (fuzz 16, flat 128), pas de zone morte côté Xdongle : laissée aux jeux (choix utilisateur étape 05). Gâchettes 0..1023, croix −1..1.
+- Création à l'ANNOUNCE ; suppression à l'extinction (STATUS), au départ du client Wi-Fi et à l'arrêt du service.
+- Mapping (identique xpad/xone) : `BTN_A/B/X/Y`, `BTN_TL/TR`, `BTN_THUMBL/R`, `BTN_START` (Menu), `BTN_SELECT` (View), `BTN_MODE` (Guide), `ABS_X/Y/RX/RY` (−32768..32767, Y inversés par `!y` : haut = négatif), `ABS_Z/RZ` (0..1023), `ABS_HAT0X/Y` (croix). Series : `KEY_RECORD` (Partage). Elite : `BTN_GRIPL/L2/R/R2` (palettes).
 
 ## Performance
 - Aucune allocation dans la boucle de lecture des entrées (buffers préalloués, tailles fixes).

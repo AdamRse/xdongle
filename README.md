@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : pas encore utilisable dans les jeux. Le dongle s'initialise (étape 02) et sait appairer/connecter une manette (étape 03, à valider sur le matériel) ; le dialogue avec la manette (boutons) arrive à l'étape 04. Voir `.docs/ROADMAP.md`.
+> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux (étape 05, en attente de validation sur le matériel). Lancement manuel en `sudo` pour l'instant (service automatique : étape 06). Voir `.docs/ROADMAP.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -59,7 +59,12 @@ sudo ./target/release/xdongled --pair
 - Ou appuyer sur le bouton du dongle.
 - La LED du dongle clignote pendant 60 s maximum : pendant ce temps, maintenir le petit bouton d'appairage de la manette (sur la tranche, à côté du port USB) jusqu'à ce que son logo Xbox clignote **vite**.
 - Une fois appairée : LED du dongle **fixe**, message `controller … connected`. Une manette déjà appairée se reconnecte seule en appuyant sur son bouton Xbox.
-- Tant que l'étape 04 n'est pas faite, la manette ne « parle » pas encore aux jeux et son logo peut continuer à clignoter : c'est normal.
+
+### Utiliser la manette dans les jeux
+- Une fois connectée (logo Xbox fixe), la manette apparaît comme une manette Xbox ordinaire (`Microsoft Xbox One S Controller`, etc.) : Steam et les jeux SDL la reconnaissent directement.
+- Elle disparaît quand on l'éteint (bouton Xbox maintenu ~6 s) ou quand le service s'arrête.
+- Vérifier ce qu'elle envoie : `sudo evtest` puis choisir la ligne « Microsoft Xbox … » (`sudo apt install evtest` si besoin).
+- Zone morte des sticks : laissée aux jeux (réglable dans Steam), comme les pilotes officiels.
 
 ### Enregistrer les échanges avec la manette (développement)
 ```bash
@@ -92,6 +97,9 @@ Si la règle de repli `mt76x2u` a été installée (voir Dépannage) :
   puis débrancher/rebrancher le dongle et relancer `sudo xdongled`. État : `./scripts/mt76x2u-guard.sh status`. Retour en arrière : `./scripts/mt76x2u-guard.sh remove`.
 - **`xdongled --pair` : « xdongled is not running »** : lancer d'abord le service (`sudo ./target/release/xdongled`) dans un autre terminal.
 - **`xdongled --pair` : « not allowed to signal the service »** : ajouter `sudo` (le service tourne en root).
+- **« cannot create the gamepad »** dans les journaux : `/dev/uinput` inaccessible. Lancer le service avec `sudo` ; vérifier que le module est chargé (`ls /dev/uinput`, sinon `sudo modprobe uinput`).
+- **Manette connectée mais absente des jeux** : vérifier qu'elle apparaît dans `sudo evtest`. Si oui, relancer le jeu ou Steam après avoir connecté la manette. Le diagnostic complet : `./scripts/uinput-test.sh`.
+- **Un stick fait dériver le personnage** : augmenter la zone morte dans le jeu ou dans Steam (Paramètres > Manette).
 - **Appairage : rien ne se passe** : maintenir le bouton d'appairage de la manette jusqu'au clignotement rapide de son logo, manette près du dongle. Relancer `--pair` (60 s max). Essayer aussi le service avec `--no-pair-scan` (le dongle reste sur un seul canal radio pendant l'appairage). Si ça persiste : relancer le service avec `-v` et transmettre les logs.
 - **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal, le pilote Wi-Fi du noyau reprend le dongle (sauf si la règle de repli est installée).
 - **Le dongle apparaît comme une clé Wi-Fi** (interface `wlx…` dans `ip link`) : c'est normal tant que Xdongle ne tourne pas. Les noyaux récents (pilote `mt76x2u`) prennent le dongle pour une clé Wi-Fi ordinaire. Xdongle le récupérera automatiquement au démarrage, sans toucher à tes autres cartes Wi-Fi.
@@ -155,16 +163,18 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-11 : étape 04 validée** : la manette se connecte, s'allume, ses boutons sont lus (visibles dans les journaux) et elle s'éteint à l'arrêt du service. Elle n'est pas encore utilisable dans les jeux (étape 05).
+**État au 2026-12-11 : étape 05 codée, validation matérielle en attente** : la manette connectée devient une manette virtuelle (uinput) utilisable par les jeux.
 
-Diagnostic d'une manette (≈ 5 min, résultats dans `outputs/`) : `./scripts/gip-test.sh` (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`).
+Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
+- `./scripts/uinput-test.sh` (≈ 5 min) : manette virtuelle (création, boutons, sticks, gâchettes, suppression, test en jeu facultatif). Installe `evtest` si besoin.
+- `./scripts/gip-test.sh` (≈ 5 min) : dialogue avec la manette (connexion, boutons dans les journaux, appairage).
 
 Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`, `gip-test.sh` : essai matériel de l'étape 04).
+- `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`, `gip-test.sh` et `uinput-test.sh` : essais matériels des étapes 04 et 05).
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).
 

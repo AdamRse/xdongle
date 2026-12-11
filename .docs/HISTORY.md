@@ -3,6 +3,24 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-11 (étape 05 codée)
+
+- Piège retiré : branche `dev/etape-02` (origin), commit `9ac9c91` : non fusionné, à ignorer.
+
+## Validation 04 — ✅ 2026-12-11 (commit `1cf03e9`)
+- Manette Xbox One S `045e:02ea` fw 3.1.1221.0 : handshake complet, LED manette fixe, boutons, Guide, batterie, extinction à l'arrêt ; reconnexion pendant l'appairage OK.
+- 1er essai raté : données manette = `EVT 0x0c` sur l'EP événements → `Controllers` partagé par les deux lecteurs.
+- **Point ouvert** : RB signalé enfoncé en permanence (`0x2000` dans tous les rapports) ; l'utilisateur pense l'avoir décoincé → revérifier avec `evtest` à l'étape 05.
+- Non testé : PAIR_REQ d'une manette jamais appairée (la sienne se reconnecte sans).
+- Faits matériels : `PROTOCOL.md` §5 « Constaté sur matériel ». Trames réelles : tests `controllers::tests::replays_the_real_capture`, `readers::tests`.
+- Diagnostic : `./scripts/gip-test.sh` conservé (README).
+
+## Pour l'étape 05
+- Brancher uinput dans `controllers` (threads lecteurs) : `Notice::Input` / `Guide` → `VirtualDevice` du client ; création à `Announce` (VID/PID/version), suppression au départ / STATUS éteint.
+- Partage/DLI : `Identify::has_interface(GUID_SHARE/GUID_DLI)` (étape 09).
+- Entrées en triple (même état, séquences différentes) : sans effet sur uinput (état identique), ne pas les dédoublonner par séquence.
+- Mode appairage reste actif après une reconnexion (jusqu'au timeout 60 s) : à revoir si gênant.
+
 ## Archive STATE 2026-12-11 (validation étape 04)
 
 ## Validation 04 — essai 1 ❌ (2026-12-11), correctif fait, essai 2 ⏳
