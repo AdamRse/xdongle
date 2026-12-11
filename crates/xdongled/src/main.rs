@@ -1,5 +1,7 @@
 //! Xdongle service entry point.
 
+#[cfg(test)]
+mod alloc_count;
 mod capture;
 mod cli;
 mod control;
@@ -10,6 +12,7 @@ mod probe;
 mod readers;
 mod resume;
 mod service;
+mod stats;
 
 use std::process::ExitCode;
 

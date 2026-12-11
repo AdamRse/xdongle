@@ -103,6 +103,10 @@
 - Latence ajoutée < 1 ms.
 - CPU au repos (manette connectée, inactive) ~0 % : I/O bloquantes, pas de polling actif. Timeout bulk IN long (≥ 1 s) uniquement pour vérifier l'arrêt.
 - Viser les vieilles machines.
+- Vérification (07) : test `readers::tests::the_input_path_does_not_allocate` (allocateur de comptage `alloc_count`, tests seulement) ; `readers::dispatch` = chemin chaud.
+- Mesure continue `stats::Latency` (atomiques relaxés, sans allocation) : fin `bulk_in` → fin `Gamepad::input`, trames données manette seulement. Non mesuré : délai complétion USB → réveil du thread lecteur.
+- Journal : `latency: N frames, mean X µs, max Y µs; <50 µs a%, …` à la sortie (info), toutes les 5 min (debug).
+- Réveils au repos attendus : 2 lecteurs × 1/s (timeout) + boucle ≤ 1/2 s + signaux/socket bloquants.
 
 ## Conventions
 - `cargo fmt`, `cargo clippy -D warnings`, `cargo test` verts avant chaque commit.

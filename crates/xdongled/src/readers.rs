@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use xdongle_core::gip::HostEvent;
 use xdongle_core::usb::{BulkIn, UsbError, UsbTransport};
@@ -23,6 +23,7 @@ use xdongle_core::wlan::{Event, Rx, RxHandler};
 use crate::capture::{Capture, Hex};
 use crate::controllers::Controllers;
 use crate::gamepad::Backend;
+use crate::stats::Latency;
 
 /// Read timeout: only bounds how fast a stop request is noticed.
 const READ_TIMEOUT: Duration = Duration::from_secs(1);
@@ -62,6 +63,7 @@ struct Ctx<T: ?Sized, B: Backend> {
     events: SyncSender<Msg>,
     capture: Option<Arc<Capture>>,
     controllers: Arc<Mutex<Controllers<B>>>,
+    latency: Arc<Latency>,
     stop: Arc<AtomicBool>,
 }
 
@@ -74,6 +76,7 @@ impl Readers {
         events: &SyncSender<Msg>,
         capture: Option<&Arc<Capture>>,
         controllers: &Arc<Mutex<Controllers<B>>>,
+        latency: &Arc<Latency>,
     ) -> std::io::Result<Self>
     where
         T: UsbTransport + 'static,
@@ -89,6 +92,7 @@ impl Readers {
                 events: events.clone(),
                 capture: capture.cloned(),
                 controllers: Arc::clone(controllers),
+                latency: Arc::clone(latency),
                 stop: Arc::clone(&stop),
             };
             let name = match ep {
@@ -138,29 +142,44 @@ fn read_loop<T: UsbTransport + ?Sized, B: Backend>(ctx: &Ctx<T, B>, ep: BulkIn) 
             }
         };
         count += 1;
-        let data = &buf[..n];
-        match ctx.handler.handle(data) {
-            Ok(Rx::Done) => {}
-            Ok(Rx::Event(ev)) => match ctx.events.try_send(Msg::Dongle(ev)) {
-                Ok(()) => {}
-                Err(TrySendError::Full(_)) => log::warn!("event queue full, {ev:?} dropped"),
-                Err(TrySendError::Disconnected(_)) => break,
-            },
-            Ok(Rx::Data {
-                wcid,
-                assoc_id,
-                payload,
-            }) => {
-                log::trace!("client {wcid}: {}", Hex(payload));
-                if let Some(c) = &ctx.capture {
-                    c.data(wcid, payload);
-                }
-                gip(ctx, wcid, assoc_id, payload);
-            }
-            Err(e) => log::debug!("{ep:?}: {e}: {}", Hex(&data[..n.min(64)])),
+        if !dispatch(ctx, ep, &buf[..n], Instant::now()) {
+            break;
         }
     }
     count
+}
+
+/// Decode and dispatch one message. Returns `false` when the event loop is
+/// gone. `received`: end of the USB read, for the latency counters. Hot
+/// path: must not allocate (checked by the tests).
+fn dispatch<T: UsbTransport + ?Sized, B: Backend>(
+    ctx: &Ctx<T, B>,
+    ep: BulkIn,
+    data: &[u8],
+    received: Instant,
+) -> bool {
+    match ctx.handler.handle(data) {
+        Ok(Rx::Done) => {}
+        Ok(Rx::Event(ev)) => match ctx.events.try_send(Msg::Dongle(ev)) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => log::warn!("event queue full, {ev:?} dropped"),
+            Err(TrySendError::Disconnected(_)) => return false,
+        },
+        Ok(Rx::Data {
+            wcid,
+            assoc_id,
+            payload,
+        }) => {
+            log::trace!("client {wcid}: {}", Hex(payload));
+            if let Some(c) = &ctx.capture {
+                c.data(wcid, payload);
+            }
+            gip(ctx, wcid, assoc_id, payload);
+            ctx.latency.record(received.elapsed());
+        }
+        Err(e) => log::debug!("{ep:?}: {e}: {}", Hex(&data[..data.len().min(64)])),
+    }
+    true
 }
 
 /// Hand a client's data to the GIP reception.
@@ -197,105 +216,4 @@ fn gip<T: UsbTransport + ?Sized, B: Backend>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::mpsc;
-    use xdongle_core::mt76::Mt76;
-    use xdongle_core::usb::mock::MockTransport;
-    use xdongle_core::wlan::Dongle;
-
-    use crate::gamepad::testing::FakeBackend;
-
-    fn fake() -> Arc<Mutex<Controllers<FakeBackend>>> {
-        Arc::new(Mutex::new(Controllers::new(FakeBackend::default())))
-    }
-
-    /// Button event message (CPU_RX port, event 0x04).
-    fn button() -> Vec<u8> {
-        let mut m = ((1u32 << 27) | (4 << 20)).to_le_bytes().to_vec();
-        m.extend_from_slice(&[0; 4]);
-        m
-    }
-
-    #[test]
-    fn events_are_forwarded_until_disconnect() {
-        let m = Arc::new(MockTransport::new());
-        let dongle = Dongle::new(Mt76::new(Arc::clone(&m)));
-        let (tx, rx) = mpsc::sync_channel(8);
-        m.push_bulk_in(BulkIn::Event, Ok(vec![0; 3]));
-        m.push_bulk_in(BulkIn::Event, Ok(button()));
-        m.push_bulk_in(BulkIn::Event, Err(UsbError::Disconnected));
-        let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None, &fake()).unwrap();
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(1)),
-            Ok(Msg::Dongle(Event::Button))
-        );
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(1)),
-            Ok(Msg::Disconnected)
-        );
-        readers.stop();
-    }
-
-    /// ANNOUNCE of the user's controller, captured in step 04.
-    const ANNOUNCE: &str = "0220011c7eed80b6981200005e04ea0203000100c50400000405010001000100";
-
-    fn unhex(s: &str) -> Vec<u8> {
-        (0..s.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-            .collect()
-    }
-
-    /// Controller data as the chip delivers it: `EVT 0x0c` message on the
-    /// event endpoint, RXWI + QoS data header + GIP.
-    fn data_event(wcid: u8, source: [u8; 6], gip: &[u8]) -> Vec<u8> {
-        let mpdu = (26 + gip.len()) as u32;
-        let mut body = vec![0u8; 32];
-        body[4..8].copy_from_slice(&(u32::from(wcid) | (mpdu << 16)).to_le_bytes());
-        let mut hdr = [0u8; 26];
-        hdr[0] = 0x88;
-        hdr[10..16].copy_from_slice(&source);
-        body.extend_from_slice(&hdr);
-        body.extend_from_slice(gip);
-        let info = (1u32 << 27) | (0x0c << 20) | body.len() as u32;
-        let mut m = info.to_le_bytes().to_vec();
-        m.extend_from_slice(&body);
-        m.extend_from_slice(&[0; 4]);
-        m
-    }
-
-    #[test]
-    fn controller_data_on_the_event_endpoint_reaches_gip() {
-        let ctrl = [0x7e, 0xed, 0x80, 0xb6, 0x98, 0x12];
-        let m = Arc::new(MockTransport::new());
-        let mut dongle = Dongle::new(Mt76::new(Arc::clone(&m)));
-        let _ = dongle.start();
-        dongle
-            .handle(
-                Event::Associate { address: ctrl },
-                std::time::Instant::now(),
-            )
-            .unwrap();
-        let (tx, rx) = mpsc::sync_channel(8);
-        m.push_bulk_in(BulkIn::Event, Ok(data_event(1, ctrl, &unhex(ANNOUNCE))));
-        m.push_bulk_in(BulkIn::Event, Err(UsbError::Disconnected));
-        let readers = Readers::start(&m, &dongle.rx_handler(), &tx, None, &fake()).unwrap();
-        let msg = rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let Msg::Gip {
-            wcid: 1,
-            assoc_id: 1,
-            event: HostEvent::Announce(a),
-        } = msg
-        else {
-            unreachable!("{msg:?}")
-        };
-        assert_eq!((a.vendor_id, a.product_id), (0x045e, 0x02ea));
-        assert_eq!(a.firmware, [3, 1, 1221, 0]);
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(1)),
-            Ok(Msg::Disconnected)
-        );
-        readers.stop();
-    }
-}
+mod tests;
