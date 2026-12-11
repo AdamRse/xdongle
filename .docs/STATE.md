@@ -3,9 +3,10 @@
 Dernière mise à jour : 2026-12-11. Étape 05 validée ; étape 06 (service système) **codée**, validation matérielle en attente.
 Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquement.
 
-## Validation 06 — ⏳
-- `./scripts/service-test.sh` (utilisateur, sudo demandé) → `outputs/summary.txt` (ok/ko auto, o/n utilisateur) + `service-journal.log`, `service-probe.log`, `service-security.log`, `service-install.log`, `service-pair.log`.
-- Points à risque : sandbox sans capacité (EPERM usbfs/uinput ?), ré-init après veille (chemin « firmware déjà chargé » de l'étape 02 : reset), `udevadm trigger` au premier démarrage, socket après SIGKILL.
+## Validation 06 — 🔄 essai 1 OK (2026-12-12), essai 2 `--warm` en attente
+- Essai 1 : install, (dé)branchement, `--pair` sans sudo, manette, veille → ré-init, SIGKILL, arrêt propre : **OK**. Sandbox sans capacité OK (security 2.9).
+- Défaut : init à chaud (firmware résident) KO à la 1ʳᵉ tentative, systemd relançait (PROTOCOL §2 « Reset ») → retry interne ×3.
+- Essai 2 : `./scripts/service-test.sh --warm` → attendu `service_failures: 0`, `init_retries` ≥ 0.
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
 - `xdongle-core` : `usb`, `mt76` (regs, message, mcu, boot, radio, `client` public, `testing::FakeChip`), `wlan` (`rx`, `clients`, `dongle`), `gip` :
