@@ -1,0 +1,80 @@
+# Historique — archives de STATE.md
+
+Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
+Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
+
+## Archive 2026-12-11 (fin étape 03, avant allègement)
+
+
+Dernière mise à jour : 2026-12-11, étape 03 codée, **appairage manette en échec** (voir « Validation 03 — Ubuntu »). Diagnostics ajoutés ; essai 2 inexploitable (`--pair` pas envoyé) → nouvel essai scripté `sudo ./scripts/pairing-test.sh` en attente (résultats dans `outputs/`). Prochaine : **étape 04** seulement après un appairage réussi.
+
+### Validation 03 — Ubuntu 26.04 (2026-12-11)
+- Init OK, `--pair` OK (LED clignote, `pairing for 60 s`). **Aucune trame de la manette vue** en 3 essais (manette allumée avant/après, bouton d'appairage manette maintenu → clignotement rapide) : seuls des `pairing scan: channel X -> Y` toutes les 2 s, puis `no controller paired within 60 s`.
+- Log fourni commence à `channel 6 -> 11` (canal de départ inconnu : init avait choisi 36 sur Debian) ; demander les lignes de démarrage.
+- Rien n'était loggé des trames reçues (sauf manette connue) → aveugle.
+- Hypothèses :
+  1. Rotation de canal (xone `78a5bbf`, 2026-02, « petit dongle », expérimentale ; xow et xone d'avant : canal fixe, octet canal du beacon = 0) : la balise gardait le canal de départ alors que le dongle écoutait ailleurs → manette envoyée sur le mauvais canal, ou manette et dongle qui tournent chacun de leur côté.
+  2. Balise non émise (TX radio muet) → vérif `iw scan` depuis la carte interne `wlp2s0` (ath10k, 5 GHz OK).
+  3. Différence xow : `writeBeacon` lit-modifie `BEACON_TIME_CFG` (garde l'intervalle) et refait `CALIBRATION_OP RXDCOC 0` après chaque écriture de beacon ; xone non. Piste suivante si 1-2 négatifs.
+- Essai 2 (09:28-09:33) **inexploitable** : `journalctl _COMM=sudo` montre `--pair` envoyé une seule fois (1er lancement, log écrasé par un relancement `tee` sur le même fichier), essai B sans `--pair` ; résultats `iw` non conservés. Fichiers `outputs/` = init seule. Leçon : procédure à 2 terminaux trop fragile → `scripts/pairing-test.sh`.
+- `scripts/pairing-test.sh` (root) : essais `a` (rotation) puis `b` (`--no-pair-scan`) ; par essai : service en arrière-plan → `dongle ready` → SIGUSR1 → `iw dev <carte> scan` filtré sur la MAC du dongle (`iw-X.txt`, scan complet supprimé : réseaux voisins) → attente `connected`/timeout → SIGINT. Sorties `outputs/{summary,log-X,iw-X,capture-X}.txt`, rendues à `$SUDO_USER`. Testé avec faux service (sans root, `iw` refusé → « scan failed »).
+- Astuce agent : `journalctl --since … _COMM=sudo` liste les commandes réellement lancées par l'utilisateur (horodatées).
+- Correctifs/diagnostics (commit `903d943`) :
+  - `Frame::Management` (trames de gestion non gérées) ; en appairage, `-v` logge toute trame de gestion sauf beacons (`pairing: management frame …`), données d'inconnus, demandes d'association (acceptées/ignorées), PAIR_REQ, autres commandes client.
+  - `Mt76::write_beacon` public ; rotation → beacon réécrit avec le nouveau canal.
+  - `--no-pair-scan` (`Dongle::set_channel_scan(false)`) : appairage sur canal fixe.
+  - Log `pairing for 60 s on channel N`.
+
+
+### Validation 03 — essais du 2026-12-10 (nouvelle machine : Debian 13, noyau 6.12)
+- Machine : **Debian 13 trixie** (pas Ubuntu), `firmware-misc-nonfree` **absent** → pas de `mediatek/mt7662u*.bin`. `mt76x2u` chargé mais son probe échoue (« kernel driver: none bound »).
+- Essai A : `timed out waiting for firmware chunk DMA` au 1er chunk (`FCE_DMA_ADDR` = 0 → chemin « upload à froid », jamais testé avant). Hypothèse : probe raté de `mt76x2u` (`usb_reset_device`, `power_on`, puis `mcu_set_radio_state(false)` envoyé sans firmware) laisse la FCE bloquée. Code noyau lu : `mt76x2/usb.c`, `usb_init.c`, `usb_mcu.c` (v6.12).
+- Conseil donné : `./scripts/mt76x2u-guard.sh install` + rebrancher. **L'utilisateur ne l'a pas fait** (statut à vérifier : `./scripts/mt76x2u-guard.sh status`).
+- Essai B (relance simple, peut-être après rebranchement : inconnu) : ✅ upload à froid OK, `firmware running`, chip `7612`, MAC `62:45:b4:f2:8d:fc`, canal 36 (puissance 42), `dongle ready`, Ctrl+C → `dongle stopped`. Aucun warning « no response » → attente des réponses MCU via le lecteur OK. Lecteurs : 5 messages EP `0x85`, 1305 EP `0x84` en quelques secondes (trames radio ambiantes, toutes jetées sans erreur).
+- Non rapporté : comportement de la LED (essai 3 de l'étape 02). Non fait : `--pair`, manette, capture (fichier vide hormis en-tête).
+- À faire si l'essai A se reproduit : soit guard (`install` puis rebrancher), soit `firmware-misc-nonfree` ; puis ajouter des logs de diagnostic sur timeout DMA (`FCE_DMA_LEN`, `FCE_DMA_ADDR`, CFG `0x80` WLAN_FUN_CTRL, CFG `0x148`) et envisager un reset (DEV_MODE `0x01` ou WLAN reset) avant l'upload à froid. Décider à l'étape 06 si `install.sh` pose le guard sur Debian.
+
+### Fait
+- Étapes 00-01 : recherche, outillage, firmware, détection. Détails : historique git.
+- Étape 02 (init MT76) : `mt76::{regs, message, mcu, boot, radio, testing}`, `bring_up`, service. Essai 2 : init OK sur matériel, LED restait clignotante → correctif « lire les EP IN en continu » (essai 3 non fait).
+- Étape 03 :
+  - `xdongle-core::wlan::rx` : `parse_message` → `Message::{CommandResponse, Button, ClientLost, Frame, Event, Ignored}` ; `Frame::{Data, AssociationRequest, Disassociation, ClientCommand, Management, Other}` ; RXWI, L2PAD, `MPDU_LEN`, en-têtes 802.11. Emprunte le buffer (zéro allocation).
+  - `mt76::client` : `send_wlan`, `pair_client`, `associate_client`, `remove_client`, `send_client_data` (PACKET_TX, max `MAX_CLIENT_DATA` = 1556 o), `set_channel(idx)`, `channel_index`, `channels`.
+  - `mt76::ResponseSignal` + `Mt76::attach_responses` : après l'init, les commandes attendent leur réponse via le lecteur EP `0x85` (xone). Réactivé seulement si aucune réponse manquée pendant l'init.
+  - `wlan::clients::ClientTable` : 16 slots, `assoc_id`, quarantaine 1 s, `accept_data` (→ premier message ?).
+  - `wlan::dongle` : `RxHandler` (threads lecteurs : réponses → signal, données → `Rx::Data`, reste → `Event`) ; `Dongle` (boucle : `handle(Event, now)`, `tick(now)`, `next_deadline()`, `set_pairing`, `start_ready_blink`, `send_client_data`, `shutdown`). Logique xone : appairage 60 s, rotation canal 2 s, garde-fou 30 s, ré-association d'un client muet, LED.
+  - `xdongled` : `readers` (remplace `drain`) ; `service` (file bornée 64, thread signaux SIGINT/SIGTERM/SIGUSR1, boucle d'événements, arrêt propre ou « dongle unplugged ») ; `pair` (`--pair` : `/proc/*/comm` = `xdongled`, hors `--pair`/`--probe`, `rustix::kill_process` SIGUSR1, EPERM → indice sudo) ; `capture` (`--capture <fichier>` : `<s> rx <wcid> <hex>` + lignes `#` de contexte, flush par ligne).
+  - Vérifié sans matériel : `--pair` sur faux processus `xdongled` (signal reçu) ; service sans root → arrêt propre « permission denied ». **Rien envoyé au dongle par l'agent.**
+- Tests : 99 (core 84, xdongled 15).
+
+### Décisions (formulaire étape 03, 2026-12-10)
+- Essai 3 (étape 02) fait par l'utilisateur **avec** la validation 03 (pas d'attente).
+- Appairage : `sudo xdongled --pair` (SIGUSR1) en voie principale ; bouton du dongle aussi actif. Pas de socket.
+- Rotation de canal pendant l'appairage : oui, comme xone.
+- Captures : option `--capture <fichier>` (texte) → tests de l'étape 04.
+- Agent : attente des réponses MCU aussi à l'exécution (xone) ; « GIP démarré » = première trame de données acceptée (à affiner étape 04).
+- 2026-12-11 (formulaire refait, mêmes réponses + LED) : **plus de clignotement « prêt »** au démarrage. `Dongle::start` met la LED à l'état repos (éteinte). LED : clignote = appairage, fixe = manette, sinon éteinte.
+
+### Pièges
+- Branche `dev/etape-02` (origin) : dernier commit `9ac9c91` = docs écrites depuis une copie locale périmée, **non fusionné**, à ignorer. Toujours `git pull` sur `main` avant de lire `STATE.md`.
+- **Non vérifié sur matériel** : tout l'étape 03 + essai 3 (LED off après lecture continue). Si la LED ne s'éteint toujours pas : le MCU ignore les commandes après l'init → à creuser avant tout (logs `-vv`).
+- Ordre au démarrage : `Dongle::new` (attache le signal) → `Readers::start` → **ensuite seulement** des commandes. Sinon 1 s d'attente puis plus d'attente pour toute la session.
+- Ne jamais garder `Shared::clients` verrouillé pendant une commande MCU (réponse livrée par un lecteur qui peut vouloir le verrou → interblocage).
+- Un seul lecteur par EP IN (contrat `UsbTransport`) : `Mt76::wait_response` ne lit plus l'EP après `attach_responses`.
+- `--pair` signale **tous** les `xdongled` service trouvés ; un `xdongled` lancé avec d'autres options one-shot (`-h`, `-V`) recevrait SIGUSR1 et mourrait (fenêtre minuscule).
+- Fichier de capture créé par root (sudo) : lisible par tous (umask), à supprimer avec sudo.
+- Mock : `bulk_in` rend `Timeout` immédiatement → lecteurs en boucle active dans les tests (courts, sans impact).
+- Hérités : `bulk_in` nusb copie le buffer ; control transfers nusb allouent (init) ; rumble ≥ 10 ms ; `evdev::process_ff_upload` panique si mauvais code ; `/dev/bus/usb` root → sudo jusqu'à l'étape 06 ; `/dev/uinput` OK.
+- Agent : `export PATH=$HOME/.cargo/bin:$PATH`. Nouvelle machine (2026-12-10) : `cabextract`, `7z`, `shellcheck`, `evtest` présents. Sources xone/xow : cloner dans `/tmp` si besoin (pas dans le dépôt).
+- Clippy 1.100 : `chunks_exact(N)` constant → `as_chunks::<N>()` ; `panic!` interdit même en test (`unreachable!` toléré).
+- Cargo 1.100 : n'ajouter une dépendance qu'au lot qui l'utilise.
+
+### En suspens pour l'étape 04
+- **D'abord** : finir la validation 03 (LED, `--pair`, manette, capture) ; demander à l'utilisateur la LED de l'essai B et si le dongle avait été rebranché. Si échec : analyser avant de coder.
+  - Rien après `pairing for 60 s` : manette sur un autre canal malgré la rotation ? bouton d'appairage de la manette tenu jusqu'au clignotement rapide ? Logs `-vv` (trames `Other`).
+  - `connected` puis `never started talking` : données filtrées (vérifier `addr2`/WCID dans `-vv`) ou chiffrement exigé (log `asks for encryption`) → étape 12 avancée.
+- Brancher le parseur GIP sur `Rx::Data { wcid, payload }` (`xdongled::readers`) ; état GIP par client (buffer chunks préalloué) ; nettoyage à la dissociation (événement `Disassociate` → étape 04 doit aussi notifier la couche GIP).
+- Envoi GIP depuis la boucle d'événements (`Dongle::send_client_data`) : les ACK/handshake GIP partent du thread lecteur → prévoir un `Event` « envoyer » ou un émetteur partagé (buffer + mutex). Choix à faire étape 04.
+- Arrêt : POWER off GIP avant `Dongle::shutdown`.
+- Tests : rejouer le fichier de capture réel.
+- Bouton du dongle : vérifier dans les logs si un appui court suffit (`dongle button pressed`).

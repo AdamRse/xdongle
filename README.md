@@ -178,7 +178,8 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
 - `scripts/` : scripts de développement et d'installation (`fetch-firmware.sh`, `mt76x2u-guard.sh`, `setup-dev.sh`, `pairing-test.sh`).
-- `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état).
+- `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
+- `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).
 
 ## Licence
 GPL-2.0-or-later (voir `LICENSE`). S'inspire des projets [xow](https://github.com/medusalix/xow) et [xone](https://github.com/medusalix/xone).

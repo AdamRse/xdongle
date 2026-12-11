@@ -99,5 +99,6 @@
 - `unwrap`/`expect` interdits hors tests (lints workspace dans `Cargo.toml`, `clippy.toml`).
 - Erreurs explicites : `Result` + types d'erreur dédiés dans la lib.
 - Code inspiré de xow/xone : commentaire citant fichier source + licence.
+- Tests unitaires : dans `<module>/tests.rs` (`#[cfg(test)] mod tests;`) dès qu'ils dépassent ~40 lignes.
 - Code, commentaires, commits : anglais. `.docs/` : français télégraphique. `README.md` : français.
 - Branches : `dev/etape-XX`, fusionnée dans `main` puis push (précautions : `WORKFLOW.md` §10).
