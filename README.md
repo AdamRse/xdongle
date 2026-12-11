@@ -45,7 +45,7 @@ Affiche : dongle détecté, pilote noyau en place, firmware trouvé, droits d'ac
 sudo ./target/release/xdongled        # ajouter -v pour plus de détails
 ```
 - Récupère le dongle (le pilote Wi-Fi du noyau `mt76x2u` est détaché de **ce seul** dongle), charge le firmware Microsoft, initialise la radio.
-- Quand c'est prêt, la LED du dongle **clignote 3 s puis s'éteint**, et le message `dongle ready` s'affiche.
+- Quand c'est prêt, le message `dongle ready` s'affiche ; la LED du dongle est **éteinte** (elle clignote seulement pendant l'appairage, et reste fixe quand une manette est connectée).
 - `Ctrl+C` arrête proprement (LED et radio éteintes).
 - `sudo` est nécessaire jusqu'à l'étape 06 (règle udev).
 - Option `--firmware <fichier>` pour utiliser un autre fichier firmware.
@@ -154,7 +154,7 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-10 : étape 03 codée ; validation matérielle en cours.** Sur ce PC (Debian 13), l'initialisation du dongle a marché (`dongle ready`, puis `dongle stopped`). Reste à noter le comportement de la LED et à tester l'appairage d'une manette Xbox One (points 2 à 8). Si `timed out waiting for firmware chunk DMA` apparaît : débrancher/rebrancher le dongle et relancer ; si ça persiste, `./scripts/mt76x2u-guard.sh install`, rebrancher, relancer.
+**État au 2026-12-11 : étape 03 codée ; validation matérielle en cours.** Sur le PC Debian 13, l'initialisation du dongle a marché (`dongle ready`, puis `dongle stopped`). Reste à vérifier la LED et à tester l'appairage d'une manette Xbox One (points 2 à 8, faisables sur n'importe quel PC). Si `timed out waiting for firmware chunk DMA` apparaît : débrancher/rebrancher le dongle et relancer ; si ça persiste, `./scripts/mt76x2u-guard.sh install`, rebrancher, relancer.
 
 1. Débrancher/rebrancher le dongle (pour partir d'un état propre).
 2. Terminal 1 :
@@ -163,7 +163,7 @@ L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.
    cargo build --release
    sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt
    ```
-   Attendu : `firmware running`, puis `dongle ready` ; la LED du dongle clignote ~3 s puis **s'éteint** (= essai 3 de l'étape 02 réussi).
+   Attendu : `firmware running`, puis `dongle ready` ; la LED du dongle est **éteinte** (si elle reste allumée ou clignote : le dongle ignore les commandes, le signaler).
 3. Terminal 2 :
    ```bash
    sudo ./target/release/xdongled --pair

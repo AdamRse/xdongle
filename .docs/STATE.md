@@ -1,6 +1,6 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-10, étape 03 codée, **validation matérielle partielle** (voir « Validation 03 »). Reste : LED (essai 3), appairage manette, capture (checklist `README.md` § « Reprendre là où on en est », à partir du point 3). Prochaine : **étape 04** après retour (logs + fichier de capture).
+Dernière mise à jour : 2026-12-11 (clignotement « prêt » supprimé, Ubuntu 26.04 de nouveau), étape 03 codée, **validation matérielle partielle** (voir « Validation 03 »). Reste : LED (essai 3), appairage manette, capture (checklist `README.md` § « Reprendre là où on en est », à partir du point 3). Prochaine : **étape 04** après retour (logs + fichier de capture).
 
 ## Validation 03 — essais du 2026-12-10 (nouvelle machine : Debian 13, noyau 6.12)
 - Machine : **Debian 13 trixie** (pas Ubuntu), `firmware-misc-nonfree` **absent** → pas de `mediatek/mt7662u*.bin`. `mt76x2u` chargé mais son probe échoue (« kernel driver: none bound »).
@@ -29,9 +29,10 @@ Dernière mise à jour : 2026-12-10, étape 03 codée, **validation matérielle 
 - Rotation de canal pendant l'appairage : oui, comme xone.
 - Captures : option `--capture <fichier>` (texte) → tests de l'étape 04.
 - Agent : attente des réponses MCU aussi à l'exécution (xone) ; « GIP démarré » = première trame de données acceptée (à affiner étape 04).
-- Agent : LED « prêt » = minuterie du `Dongle` (3 s, annulée si appairage/manette), plus de `sleep` bloquant.
+- 2026-12-11 (formulaire refait, mêmes réponses + LED) : **plus de clignotement « prêt »** au démarrage. `Dongle::start` met la LED à l'état repos (éteinte). LED : clignote = appairage, fixe = manette, sinon éteinte.
 
 ## Pièges
+- Branche `dev/etape-02` (origin) : dernier commit `9ac9c91` = docs écrites depuis une copie locale périmée, **non fusionné**, à ignorer. Toujours `git pull` sur `main` avant de lire `STATE.md`.
 - **Non vérifié sur matériel** : tout l'étape 03 + essai 3 (LED off après lecture continue). Si la LED ne s'éteint toujours pas : le MCU ignore les commandes après l'init → à creuser avant tout (logs `-vv`).
 - Ordre au démarrage : `Dongle::new` (attache le signal) → `Readers::start` → **ensuite seulement** des commandes. Sinon 1 s d'attente puis plus d'attente pour toute la session.
 - Ne jamais garder `Shared::clients` verrouillé pendant une commande MCU (réponse livrée par un lecteur qui peut vouloir le verrou → interblocage).
