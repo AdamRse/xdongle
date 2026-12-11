@@ -88,6 +88,7 @@ Tout est little-endian sauf mention. `BIT(n)`, `GENMASK(h,l)` : notation noyau.
    - poll `FCE_DMA_LEN` == `0xc0000000 | len_paddé << 16` (50 essais × 10-20 ms).
 4. `FCE_DMA_ADDR` (CFG) = 0.
 5. RF patch : `0x0130` (CFG) &= `~BIT(19)` (sinon radio muette, pas de beacon).
+   - Vérifié 2026-12-11 : si `mt76x2u` a touché la puce (ROM patch noyau), RX OK mais **aucune émission** malgré reset firmware → écarter `mt76x2u` (xone : blacklist, xow : alias modprobe) puis rebrancher.
 6. Load IVB : `DEV_MODE`, `wValue=0x12`.
 7. Attendre 500 ms (le chip se déconnecte brièvement de l'USB au démarrage firmware !), puis poll `FCE_DMA_ADDR & 1 == 1`.
    - Xdongle : toute erreur USB après le load IVB = ré-énumération probable → rouvrir (même port physique, nouvelle adresse, 5 s max) puis poll. Non vérifié sur matériel (étape 02).
