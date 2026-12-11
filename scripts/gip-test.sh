@@ -104,6 +104,7 @@ stop_service() {
 # Ask for a button and look for it in the logs.
 check_button() {
     local name="$1" label="$2" pattern="$3" start
+    # Other buttons may be held at the same time (e.g. "buttons A+RB").
     start=$(($(lines "$log") + 1))
     echo "    Appuie sur $label puis relâche-le."
     if wait_log "$log" "$start" "$pattern" 20; then
@@ -146,13 +147,13 @@ if wait_log "$log" "$start" "controller ready" 45; then
     note "1 handshake: ok"
     sleep 2
     ask "1 led fixe" "Le bouton Xbox de la manette est-il maintenant allumé fixe (il ne clignote plus) ?" || true
-    check_button A "A" "buttons A$"
-    check_button B "B" "buttons B$"
-    check_button X "X" "buttons X$"
-    check_button Y "Y" "buttons Y$"
-    check_button LB "LB (gâchette haute gauche)" "buttons LB$"
-    check_button Menu "Menu (☰, à droite du bouton Xbox)" "buttons Menu$"
-    check_button Up "la croix vers le haut" "buttons Up$"
+    check_button A "A" "buttons (.*\\+)?A(\\+|$)"
+    check_button B "B" "buttons (.*\\+)?B(\\+|$)"
+    check_button X "X" "buttons (.*\\+)?X(\\+|$)"
+    check_button Y "Y" "buttons (.*\\+)?Y(\\+|$)"
+    check_button LB "LB (gâchette haute gauche)" "buttons (.*\\+)?LB(\\+|$)"
+    check_button Menu "Menu (☰, à droite du bouton Xbox)" "buttons (.*\\+)?Menu(\\+|$)"
+    check_button Up "la croix vers le haut" "buttons (.*\\+)?Up(\\+|$)"
     check_button Guide "le bouton Xbox (appui court)" "Guide pressed"
     if grep -qE "batter|charge kit|no battery" "$log"; then note "1 batterie: ok"; else note "1 batterie: absent"; fi
     say "Le script va arrêter le service. Regarde le bouton Xbox de la manette."
