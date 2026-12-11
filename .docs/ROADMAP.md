@@ -43,19 +43,22 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Appairage d'une manette jamais appairée (bouton) : non testé (manette déjà connue) → à revérifier étape 04.
 - **Validation** : essai 3 de l'étape 02 (LED) + `sudo xdongled --pair` → `controller … connected`, `… is talking` ; capture fournie. ✅ 2026-12-11
 
-## 04 — Protocole GIP 🔄 (essai 1 raté : données sur EP événements, corrigé ; essai 2 en attente)
+## 04 — Protocole GIP ✅
 - En-tête varint, chunks (buffer préalloué par client), ACK, plusieurs paquets par trame (PROTOCOL §5) : `gip::{header, receiver}`. ✅
 - Handshake : ANNOUNCE → IDENTIFY → (700 ms) POWER on → LED → rumble stop ; repli sans IDENTIFY (xow) ; POWER off à l'arrêt : `gip::host`. ✅
 - Rapports d'entrée Xbox One, bouton Guide (VIRTUAL_KEY), batterie (STATUS) : `gip::report`, logs dans `xdongled::controllers`. ✅
 - Pas d'authentification (étape 12).
 - Réception dans le thread WLAN (`Rx::Data { wcid, assoc_id, payload }`) ; envois par la boucle d'événements (`Msg::Gip` → `Host` → `Dongle::send_client_data`). `gip_started` = premier paquet GIP valide. ✅
-- Tests unitaires sur trames construites d'après xone/xow. ✅ Rejeu de la capture réelle : après validation.
-- **Validation** : `./scripts/gip-test.sh` (handshake, LED manette fixe, boutons, Guide, batterie, extinction ; appairage par boutons) ; capture réelle → test de rejeu. ⏳ utilisateur
+- Tests unitaires sur trames construites d'après xone/xow + rejeu de trames réelles (IDENTIFY chunké, INPUT, STATUS, Guide). ✅
+- Essai 1 raté : données des manettes sur l'EP événements (`EVT 0x0c`), corrigé.
+- **Validation** : `./scripts/gip-test.sh` → handshake, LED manette fixe, boutons, Guide, batterie, extinction, reconnexion en appairage. ✅ 2026-12-11
+- Ouvert : RB vu enfoncé en permanence (bouton coincé ?) → revérifier étape 05 ; PAIR_REQ d'une manette neuve non testé.
 
 ## 05 — Manette virtuelle uinput 🔲
 - `evdev::VirtualDevice` par manette (identité VID/PID réelle, mapping SPECS « Exposition uinput »).
-- Création/suppression à la connexion/déconnexion ; plusieurs manettes simultanées.
-- Validation : `evtest`, test en jeu (Steam/SDL).
+- Création à l'ANNOUNCE / handshake prêt ; suppression à la déconnexion, au STATUS « éteinte » et à l'arrêt ; plusieurs manettes simultanées.
+- Point d'entrée : `xdongled::controllers` (threads lecteurs, `Notice::Input` / `Guide`), sans allocation.
+- Validation : `evtest` (dont RB au repos, cf. étape 04), test en jeu (Steam/SDL).
 
 ## 06 — Service système 🔲
 - Règle udev : droits sur le dongle (`uaccess` ou groupe dédié) + `/dev/uinput` ; `SYSTEMD_WANTS` au branchement.

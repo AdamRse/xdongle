@@ -155,20 +155,9 @@ Résultat attendu : dongle détecté, firmware trouvé. « permission denied » 
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-11 : étape 04 (protocole de la manette) codée, validation matérielle en attente.** Un script fait tout l'essai et range les résultats dans `outputs/` (dossier ignoré par git).
+**État au 2026-12-11 : étape 04 validée** : la manette se connecte, s'allume, ses boutons sont lus (visibles dans les journaux) et elle s'éteint à l'arrêt du service. Elle n'est pas encore utilisable dans les jeux (étape 05).
 
-1. Mettre à jour :
-   ```bash
-   git switch main && git pull
-   ```
-2. Lancer l'essai (un seul terminal, sans `sudo` : le script compile puis demande le mot de passe) :
-   ```bash
-   ./scripts/gip-test.sh
-   ```
-   Suivre les consignes affichées et répondre par `o`/`n`. Deux tests (≈ 5 min) :
-   - **Test 1** (manette déjà appairée) : allumer la manette ; le script vérifie la connexion, demande d'appuyer sur quelques boutons, puis arrête le service (la manette doit s'éteindre).
-   - **Test 2** (appairage) : bouton du dongle, puis petit bouton d'appairage de la manette (sur la tranche, près du port USB) maintenu jusqu'au clignotement rapide.
-3. Dire à l'agent « résultats dans outputs ».
+Diagnostic d'une manette (≈ 5 min, résultats dans `outputs/`) : `./scripts/gip-test.sh` (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`).
 
 Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
 

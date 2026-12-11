@@ -1,21 +1,21 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-11. Étape 04 (GIP) **codée**, 1er essai matériel raté (corrigé), 2e essai en attente (`scripts/gip-test.sh`). Ensuite : étape 05 (uinput).
+Dernière mise à jour : 2026-12-11. Étape 04 (GIP) **validée** (`scripts/gip-test.sh`). Ensuite : étape 05 (uinput).
 Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquement.
 
-## Validation 04 — essai 1 ❌ (2026-12-11), correctif fait, essai 2 ⏳
-- Essai 1 (commit `c867838`) : association OK, ANNOUNCE reçu en boucle, jamais traité → garde-fou 30 s. Cause : données manette = `EVT 0x0c` sur l'EP **événements** (`0x85`), réception GIP branchée sur le seul thread WLAN. Correctif : `Controllers` partagé (Mutex) par les deux lecteurs + test de rejeu de l'ANNOUNCE réel (`readers::tests`).
-- Test 2 (appairage) de l'essai 1 : association pendant la rotation, ANNOUNCE sans réponse, cmd client `0x06`, départ ; même cause probable.
-- Manette : Xbox One S `045e:02ea`, fw 3.1.1221.0, MAC `7e:ed:80:b6:98:12`.
-- Script : `./scripts/gip-test.sh` (compile, sudo, consignes FR, o/n) → `outputs/` (`summary.txt`, `gip-{1,2}.log`, `gip-{1,2}-capture.txt`).
-- **Au retour** : analyser `outputs/` ; si OK, ajouter au test de rejeu quelques trames réelles (IDENTIFY chunké, INPUT, STATUS) ; faits → `PROTOCOL.md` ; vider `outputs/` ; ROADMAP 04 → ✅.
-- Si pas de handshake : ANNOUNCE traité ? (`client N: Xbox…`) ; IDENTIFY ? (`identified`) ; repli (`no IDENTIFY`) ; envois en `-vv` (`client N <- OutPacket`).
+## Validation 04 — ✅ 2026-12-11 (commit `1cf03e9`)
+- Manette Xbox One S `045e:02ea` fw 3.1.1221.0 : handshake complet, LED manette fixe, boutons, Guide, batterie, extinction à l'arrêt ; reconnexion pendant l'appairage OK.
+- 1er essai raté : données manette = `EVT 0x0c` sur l'EP événements → `Controllers` partagé par les deux lecteurs.
+- **Point ouvert** : RB signalé enfoncé en permanence (`0x2000` dans tous les rapports) ; l'utilisateur pense l'avoir décoincé → revérifier avec `evtest` à l'étape 05.
+- Non testé : PAIR_REQ d'une manette jamais appairée (la sienne se reconnecte sans).
+- Faits matériels : `PROTOCOL.md` §5 « Constaté sur matériel ». Trames réelles : tests `controllers::tests::replays_the_real_capture`, `readers::tests`.
+- Diagnostic : `./scripts/gip-test.sh` conservé (README).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
 - `xdongle-core` : `usb`, `mt76` (regs, message, mcu, boot, radio, `client` public, `testing::FakeChip`), `wlan` (`rx`, `clients`, `dongle`), `gip` :
   - `header` (varint, en-tête pair, itérateur `Packets`), `packet` (`OutPacket` taille fixe `Copy`, `Sequence`), `report` (Announce, Status/Battery, Identify, InputReport, Guide, `Buttons`), `receiver` (chunks, ACK → `Notice`), `host` (`Host` : handshake, minuteries, power off).
 - `xdongled` : `cli`, `service` (boucle d'événements + `Host`), `readers` (threads EP → `controllers`), `controllers` (réception GIP par client, logs), `pair`, `capture`, `probe`.
-- Tests : 131 (core 111, xdongled 20).
+- Tests : 132 (core 111, xdongled 21).
 
 ## Décisions
 - Appairage : `sudo xdongled --pair` (SIGUSR1) + bouton du dongle. Rotation de canal comme xone.
@@ -45,3 +45,5 @@ Détails des essais passés : `HISTORY.md`, à consulter par `grep -n` uniquemen
 ## Pour l'étape 05
 - Brancher uinput dans `controllers` (threads lecteurs) : `Notice::Input` / `Guide` → `VirtualDevice` du client ; création à `Announce` (VID/PID/version), suppression au départ / STATUS éteint.
 - Partage/DLI : `Identify::has_interface(GUID_SHARE/GUID_DLI)` (étape 09).
+- Entrées en triple (même état, séquences différentes) : sans effet sur uinput (état identique), ne pas les dédoublonner par séquence.
+- Mode appairage reste actif après une reconnexion (jusqu'au timeout 60 s) : à revoir si gênant.

@@ -3,6 +3,18 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-11 (validation étape 04)
+
+## Validation 04 — essai 1 ❌ (2026-12-11), correctif fait, essai 2 ⏳
+- Essai 1 (commit `c867838`) : association OK, ANNOUNCE reçu en boucle, jamais traité → garde-fou 30 s. Cause : données manette = `EVT 0x0c` sur l'EP **événements** (`0x85`), réception GIP branchée sur le seul thread WLAN. Correctif : `Controllers` partagé (Mutex) par les deux lecteurs + test de rejeu de l'ANNOUNCE réel (`readers::tests`).
+- Test 2 (appairage) de l'essai 1 : association pendant la rotation, ANNOUNCE sans réponse, cmd client `0x06`, départ ; même cause probable.
+- Manette : Xbox One S `045e:02ea`, fw 3.1.1221.0, MAC `7e:ed:80:b6:98:12`.
+- Script : `./scripts/gip-test.sh` (compile, sudo, consignes FR, o/n) → `outputs/` (`summary.txt`, `gip-{1,2}.log`, `gip-{1,2}-capture.txt`).
+- **Au retour** : analyser `outputs/` ; si OK, ajouter au test de rejeu quelques trames réelles (IDENTIFY chunké, INPUT, STATUS) ; faits → `PROTOCOL.md` ; vider `outputs/` ; ROADMAP 04 → ✅.
+- Si pas de handshake : ANNOUNCE traité ? (`client N: Xbox…`) ; IDENTIFY ? (`identified`) ; repli (`no IDENTIFY`) ; envois en `-vv` (`client N <- OutPacket`).
+
+- Essai 2 (commit `1cf03e9`) : handshake OK (test 1 et 2), LED manette fixe, Guide, batterie, extinction OK. Boutons décodés mais RB signalé enfoncé en permanence (`00 20` dans les rapports) → script « absent » car il cherchait `buttons A$` (corrigé). Test 2 : manette déjà appairée → reconnexion pendant l'appairage, pas de PAIR_REQ.
+
 ## Archive STATE 2026-12-11 (fin de codage étape 04)
 
 ## Validation 03 — ✅ 2026-12-11 (commit `0568047`)

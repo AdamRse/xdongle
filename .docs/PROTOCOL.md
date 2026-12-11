@@ -198,6 +198,12 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 ### Constaté sur matériel (étape 04, Xbox One S `045e:02ea`, fw 3.1.1221.0, hw 1284.1.1.1)
 - Sans réponse de l'hôte, ANNOUNCE répété toutes les ~500 ms (séquence +1), **sans** drapeau ACK : `02 20 seq 1c` + 28 o.
 - Trame réelle : `0220011c 7eed80b69812 0000 5e04 ea02 0300 0100 c504 0000 0405 0100 0100 0100`.
+- IDENTIFY : 218 o en 4 chunks (`04 f0` 1er avec ACK, `04 a0` ×2 sans ACK, `04 b0` dernier avec ACK) + chunk vide `04 a0 01 00 da01`. En-tête des chunks suivants paddé (`ba 00` = 58). Classe `Windows.Xbox.Input.Gamepad`, 3 interfaces.
+- INPUT : 18 o (`20 00 seq 0e` + 14), **chaque état envoyé 3 fois** (~8 ms d'écart, séquence +1), sans ACK. Sticks au repos ≠ 0 (ex. LX 0x1043, LY −1057) : zone morte à prévoir (étape 05).
+- STATUS : `03 20 seq 04 86 01 00 00` toutes les ~20 s (piles, niveau haut).
+- VIRTUAL_KEY : `07 30 seq 02 01 5b` / `… 00 5b` (**avec** ACK).
+- Manette déjà appairée au dongle : en mode appairage, simple reconnexion sans PAIR_REQ.
+- RB (`0x2000`) signalé enfoncé en permanence sur la manette de l'utilisateur (bouton peut-être coincé) : à revérifier étape 05.
 - Commandes client mgmt `0x70` vues : `0x0e` (après association), `0x06` (avant départ, appairage sans réponse GIP) — sens inconnu, ignorées.
 
 ### Commandes
