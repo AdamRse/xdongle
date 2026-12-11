@@ -191,7 +191,7 @@ do_install() {
         fi
     fi
     echo
-    echo "Now unplug and replug the dongle, then run: sudo xdongled"
+    echo "If the dongle is plugged in and xdongled cannot drive it, unplug and replug it."
 }
 
 do_remove() {
