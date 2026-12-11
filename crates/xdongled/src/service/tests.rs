@@ -37,7 +37,10 @@ fn loop_pairs_on_sigusr1_and_stops_on_sigterm() {
     let (m, mut dongle) = mock_dongle();
     let (tx, rx) = mpsc::sync_channel(8);
     send(&tx, &[Msg::Signal(SIGUSR1), Msg::Signal(SIGTERM)]);
-    assert_eq!(event_loop(&mut dongle, &rx, None), End::Stopped);
+    assert_eq!(
+        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        End::Stopped
+    );
     assert!(dongle.is_pairing());
     // Pairing LED (blink = 0).
     assert_eq!(led_commands(&m.take_ops()), [0]);
@@ -48,12 +51,18 @@ fn loop_ends_when_unplugged() {
     let (m, mut dongle) = mock_dongle();
     let (tx, rx) = mpsc::sync_channel(8);
     send(&tx, &[Msg::Disconnected]);
-    assert_eq!(event_loop(&mut dongle, &rx, None), End::Unplugged);
+    assert_eq!(
+        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        End::Unplugged
+    );
 
     // A USB disconnect while running an event ends the loop too.
     m.push_bulk_out_error(UsbError::Disconnected);
     send(&tx, &[Msg::Dongle(Event::Button)]);
-    assert_eq!(event_loop(&mut dongle, &rx, None), End::Unplugged);
+    assert_eq!(
+        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        End::Unplugged
+    );
 }
 
 #[test]
@@ -62,7 +71,10 @@ fn loop_survives_command_errors() {
     let (tx, rx) = mpsc::sync_channel(8);
     m.push_bulk_out_error(UsbError::Stall);
     send(&tx, &[Msg::Dongle(Event::Button), Msg::Signal(SIGINT)]);
-    assert_eq!(event_loop(&mut dongle, &rx, None), End::Stopped);
+    assert_eq!(
+        event_loop(&mut dongle, &mut Host::new(), &rx, None),
+        End::Stopped
+    );
 }
 
 #[test]
@@ -74,4 +86,26 @@ fn errors_carry_hints() {
     assert!(msg.contains("mt76x2u-guard.sh install"));
     let msg = explain(Mt76Error::InvalidArgument("x")).to_string();
     assert!(!msg.contains("hint"));
+}
+
+#[test]
+fn gip_events_of_unknown_clients_are_dropped() {
+    let (m, mut dongle) = mock_dongle();
+    let (tx, rx) = mpsc::sync_channel(8);
+    let mut host = Host::new();
+    let ack = OutPacket::identify(0, 1);
+    send(
+        &tx,
+        &[
+            Msg::Gip {
+                wcid: 1,
+                assoc_id: 1,
+                event: HostEvent::Send(ack),
+            },
+            Msg::Signal(SIGTERM),
+        ],
+    );
+    assert_eq!(event_loop(&mut dongle, &mut host, &rx, None), End::Stopped);
+    assert!(m.take_ops().is_empty());
+    assert_eq!(host.next_deadline(), None);
 }

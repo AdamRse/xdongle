@@ -5,7 +5,8 @@
 //! shutdown commands ignored). xone keeps IN URBs submitted for the same
 //! reason. Each thread decodes its messages through [`RxHandler`]: command
 //! responses wake the command sender, events go to the event loop,
-//! controller data goes to the capture (GIP decoding comes in step 04).
+//! controller data goes to the GIP reception ([`Controllers`], WLAN thread)
+//! and to the capture.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,10 +14,12 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use xdongle_core::gip::HostEvent;
 use xdongle_core::usb::{BulkIn, UsbError, UsbTransport};
 use xdongle_core::wlan::{Event, Rx, RxHandler};
 
 use crate::capture::{Capture, Hex};
+use crate::controllers::Controllers;
 
 /// Read timeout: only bounds how fast a stop request is noticed.
 const READ_TIMEOUT: Duration = Duration::from_secs(1);
@@ -28,6 +31,15 @@ pub enum Msg {
     Dongle(Event),
     /// Unix signal received.
     Signal(i32),
+    /// GIP event of a client, for [`xdongle_core::gip::Host`].
+    Gip {
+        /// Client WCID.
+        wcid: u8,
+        /// Its association.
+        assoc_id: u32,
+        /// What happened.
+        event: HostEvent,
+    },
     /// The dongle is gone.
     Disconnected,
 }
@@ -100,6 +112,8 @@ impl Readers {
 fn read_loop<T: UsbTransport + ?Sized>(ctx: &Ctx<T>, ep: BulkIn) -> u64 {
     let mut count = 0u64;
     let mut buf = vec![0u8; ep.transfer_len()];
+    // Controller data only comes on the WLAN endpoint.
+    let mut controllers = (ep == BulkIn::Wlan).then(Controllers::new);
     while !ctx.stop.load(Ordering::Relaxed) {
         let n = match ctx.usb.bulk_in(ep, &mut buf, READ_TIMEOUT) {
             Ok(n) => n,
@@ -124,16 +138,51 @@ fn read_loop<T: UsbTransport + ?Sized>(ctx: &Ctx<T>, ep: BulkIn) -> u64 {
                 Err(TrySendError::Full(_)) => log::warn!("event queue full, {ev:?} dropped"),
                 Err(TrySendError::Disconnected(_)) => break,
             },
-            Ok(Rx::Data { wcid, payload }) => {
+            Ok(Rx::Data {
+                wcid,
+                assoc_id,
+                payload,
+            }) => {
                 log::trace!("client {wcid}: {}", Hex(payload));
                 if let Some(c) = &ctx.capture {
                     c.data(wcid, payload);
+                }
+                if let Some(c) = controllers.as_mut() {
+                    gip(ctx, c, wcid, assoc_id, payload);
                 }
             }
             Err(e) => log::debug!("{ep:?}: {e}: {}", Hex(&data[..n.min(64)])),
         }
     }
     count
+}
+
+/// Hand a client's data to the GIP reception.
+fn gip<T: UsbTransport + ?Sized>(
+    ctx: &Ctx<T>,
+    controllers: &mut Controllers,
+    wcid: u8,
+    assoc_id: u32,
+    payload: &[u8],
+) {
+    let mut emit = |event| {
+        let msg = Msg::Gip {
+            wcid,
+            assoc_id,
+            event,
+        };
+        if let Err(TrySendError::Full(_)) = ctx.events.try_send(msg) {
+            log::warn!("event queue full, client {wcid} {event:?} dropped");
+        }
+    };
+    match controllers.process(wcid, assoc_id, payload, &mut emit) {
+        Ok(0) => {}
+        Ok(_) => ctx.handler.gip_started(wcid, assoc_id),
+        Err(e) => log::debug!(
+            "client {wcid}: {e}: {}",
+            Hex(&payload[..payload.len().min(64)])
+        ),
+    }
 }
 
 #[cfg(test)]

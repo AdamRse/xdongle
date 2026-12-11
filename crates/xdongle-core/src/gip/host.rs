@@ -153,6 +153,17 @@ impl Host {
         }
     }
 
+    /// Keep only the clients for which `keep(wcid, assoc_id)` holds (drop
+    /// those that left the dongle).
+    pub fn retain(&mut self, mut keep: impl FnMut(u8, u32) -> bool) {
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            // Below MAX_WCID.
+            if slot.is_some_and(|s| !keep((i + 1) as u8, s.assoc_id)) {
+                *slot = None;
+            }
+        }
+    }
+
     /// Next time [`Host::tick`] has something to do.
     pub fn next_deadline(&self) -> Option<Instant> {
         self.slots

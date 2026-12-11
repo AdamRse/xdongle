@@ -73,6 +73,8 @@ pub enum Rx<'a> {
     Data {
         /// Client WCID.
         wcid: u8,
+        /// Its association (changes when the slot is reused).
+        assoc_id: u32,
         /// Frame body.
         payload: &'a [u8],
     },
@@ -158,7 +160,7 @@ impl RxHandler {
                 source,
                 payload,
             } => {
-                let Some(first) = s.clients().accept_data(wcid, &source) else {
+                let Some(assoc_id) = s.clients().accept_data(wcid, &source) else {
                     if s.pairing.load(Ordering::Relaxed) {
                         log::debug!(
                             "pairing: data from unknown {} (wcid {wcid}, {} bytes)",
@@ -168,12 +170,13 @@ impl RxHandler {
                     }
                     return Rx::Done;
                 };
-                if first {
-                    log::info!("controller {} (client {wcid}) is talking", MacFmt(&source));
-                }
                 // Traffic: we are on the right channel, do not scan away.
                 s.touch();
-                Rx::Data { wcid, payload }
+                Rx::Data {
+                    wcid,
+                    assoc_id,
+                    payload,
+                }
             }
             Frame::AssociationRequest {
                 destination,
@@ -237,6 +240,14 @@ impl RxHandler {
                 Rx::Done
             }
             Frame::Other { .. } => Rx::Done,
+        }
+    }
+
+    /// The client sent a valid GIP packet: it passed the handshake guard
+    /// (xone `xone_dongle_handshake_check` counts GIP packets only).
+    pub fn gip_started(&self, wcid: u8, assoc_id: u32) {
+        if self.shared.clients().mark_gip_started(wcid, assoc_id) {
+            log::info!("client {wcid} speaks GIP");
         }
     }
 
@@ -305,6 +316,11 @@ impl<T: UsbTransport> Dongle<T> {
     /// Whether pairing is enabled.
     pub fn is_pairing(&self) -> bool {
         self.pairing
+    }
+
+    /// Association id of the client in `wcid`, 0 if none.
+    pub fn assoc_id(&self, wcid: u8) -> u32 {
+        self.shared.clients().assoc_id(wcid, None)
     }
 
     /// Number of associated clients.

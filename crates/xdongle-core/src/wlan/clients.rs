@@ -129,16 +129,22 @@ impl ClientTable {
     }
 
     /// Data received from `address` with `wcid`: accept it only if the slot
-    /// holds that client, and mark its traffic as started. Returns `None`
-    /// if rejected, else whether this is the first data of the client.
-    pub fn accept_data(&mut self, wcid: u8, address: &MacAddr) -> Option<bool> {
+    /// holds that client. Returns its association id, `None` if rejected.
+    pub fn accept_data(&self, wcid: u8, address: &MacAddr) -> Option<u32> {
+        self.get(wcid)
+            .filter(|c| c.address == *address)
+            .map(|c| c.assoc_id)
+    }
+
+    /// The client of association `assoc_id` in `wcid` sent a valid GIP
+    /// packet. Returns `true` the first time.
+    pub fn mark_gip_started(&mut self, wcid: u8, assoc_id: u32) -> bool {
         match index(wcid).and_then(|i| self.slots[i].as_mut()) {
-            Some(c) if c.address == *address => {
-                let first = !c.gip_started;
+            Some(c) if c.assoc_id == assoc_id && !c.gip_started => {
                 c.gip_started = true;
-                Some(first)
+                true
             }
-            _ => None,
+            _ => false,
         }
     }
 }

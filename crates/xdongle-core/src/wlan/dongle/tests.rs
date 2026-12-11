@@ -205,9 +205,11 @@ fn association_data_and_disassociation() {
         s.rx.handle(&m),
         Ok(Rx::Data {
             wcid: 1,
+            assoc_id: 1,
             payload: &gip
         })
     );
+    s.rx.gip_started(1, 1);
     let m = wlan_frame(fc::QOS_DATA, 1, DONGLE, [2, 0, 0, 0, 0, 9], &gip);
     assert_eq!(s.rx.handle(&m), Ok(Rx::Done));
 

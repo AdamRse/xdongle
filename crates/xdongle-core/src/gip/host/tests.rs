@@ -109,3 +109,14 @@ fn powers_everything_off() {
     assert_eq!(s, [(5, cmd::POWER, vec![0x04])]);
     assert_eq!(h.phase(5), None);
 }
+
+#[test]
+fn retain_drops_departed_clients() {
+    let mut h = Host::new();
+    let t0 = Instant::now();
+    h.handle(1, 1, HostEvent::Announce(announce()), t0, &mut |_, _| {});
+    h.handle(2, 2, HostEvent::Announce(announce()), t0, &mut |_, _| {});
+    h.retain(|w, a| w == 2 && a == 2);
+    assert_eq!(h.phase(1), None);
+    assert!(h.phase(2).is_some());
+}
