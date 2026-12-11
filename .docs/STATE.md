@@ -6,7 +6,6 @@ Archives : `HISTORY.md` (`grep -n` uniquement).
 ## Validation 07 — ✅ 2026-12-12 (i5-7300HQ, 4 threads)
 - Latence ajoutée : 8012 trames, moyenne 13,9 µs, 99,8 % < 50 µs ; max 1,47 ms (1 trame, sans doute l'ANNOUNCE : création uinput).
 - CPU repos 0,07 % (22 réveils/s, manette connectée) ; usage 0,9 % (270 réveils/s). Aucune optimisation nécessaire.
-- 0 allocation chemin d'entrée (test) ; `emit` evdev 2 `write`, fusion refusée (choix utilisateur).
 - Ouvert (06) : warn « did not answer every command… mt76x2u » trompeur après reset à chaud ; cause 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
