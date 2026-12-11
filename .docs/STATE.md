@@ -8,7 +8,7 @@ Détails des essais passés : `HISTORY.md` (archive 2026-12-11), à consulter pa
 - Essais a (rotation) et b (`--no-pair-scan`) : beacon vu par `iw scan`, `controller … connected` ~2-3 s après `--pair`, `is talking`, 53-54 trames de données, aucun WARN.
 - Manette déjà appairée à ce dongle : reconnexion sans bouton d'appairage. Appairage d'une manette neuve (bouton) non testé.
 - LED éteinte au démarrage sans client : OK (essai 3 étape 02 validé).
-- Capture de référence (non commitée, ignorée par git) : `outputs/capture-03-reference.txt`.
+- Capture brute de l'essai 03 : non conservée (`outputs/` vidé en fin d'étape) ; faits utiles ci-dessus.
 - Guard obligatoire → à intégrer à `install.sh` (étape 06).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)

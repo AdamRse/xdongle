@@ -25,7 +25,7 @@ Rappel : une étape = un agent. Aucun accès aux conversations passées → seul
    - matériel requis → données simulées (trames capturées, mocks de traits).
    - commit seulement si tout passe.
 7. **Interruptions** : uniquement pour question critique ou action matérielle de l'utilisateur. Sinon, étape entière d'une traite.
-8. **Validation matérielle** : l'agent n'a pas le dongle. Fournir une checklist courte : commande à copier-coller → résultat attendu.
+8. **Validation matérielle** : l'agent n'a pas le dongle. Appliquer « Tests matériels » ci-dessous.
 9. **Documentation** :
    - `STATE.md` : réécrire, **≤ 5 000 caractères** (état, décisions en vigueur, pièges, points en suspens). Récits d'essais, décisions closes, détails dépassés → déplacés en tête de `HISTORY.md` (section datée), pas supprimés.
    - `ROADMAP.md` : statuts ; affiner les étapes suivantes si nécessaire.
@@ -37,7 +37,19 @@ Rappel : une étape = un agent. Aucun accès aux conversations passées → seul
     - `git merge --no-ff dev/etape-XX` puis relancer fmt/clippy/test sur `main`.
     - `git push origin main` seulement si tout est vert.
     - Interdits : `push --force`, réécriture de l'historique de `main`, push avec tests rouges ou conflits non résolus.
-    - Message final à l'utilisateur : résumé (lots, tests) + checklist matérielle.
+    - Avant le commit final : nettoyage des scripts de test et de `outputs/` (voir « Tests matériels »).
+    - Message final à l'utilisateur : résumé (lots, tests) + protocole matériel.
+
+## Tests matériels
+But : minimum de commandes à taper et de retour à rédiger pour l'utilisateur.
+- **Un script par protocole** (`scripts/<sujet>-test.sh`) qui enchaîne toutes les commandes (build, sudo, captures, logs). Idéalement une seule commande à lancer.
+- **Consignes en français** affichées par le script, étape par étape : quoi faire sur le matériel (brancher, appuyer, attendre…), quoi observer, et attente de confirmation (`read`) avant de continuer. Code et commentaires du script : anglais.
+- **Retour de l'utilisateur** : le script le collecte lui-même (questions fermées : o/n, choix numérotés) et l'écrit dans `outputs/`. Pas de texte libre à rédiger sauf si indispensable.
+- **Sorties console** : redirigées par le script dans `outputs/` (dossier dédié, ignoré par git), un fichier par essai, nom explicite + résumé court (`outputs/summary.txt`). L'agent les lit selon « Économie de contexte ».
+- **Protocole dans le message à l'utilisateur** : court, numéroté : commande à copier-coller → ce qui va se passer → quoi dire à l'agent ensuite (ex. « résultats dans outputs »).
+- **Fin d'étape, avant le commit final** :
+  - scripts de test : supprimés s'ils ne servent plus pour la suite ; sinon conservés et cités dans `README.md`.
+  - `outputs/` : **toujours vidé**. Avant, reporter uniquement les informations utiles pour la suite dans la doc agents : `PROTOCOL.md` (faits protocole/matériel), `STATE.md` (pièges, points en suspens) ou un nouveau fichier `.docs/` si rien ne convient. Rien à reporter si rien d'utile.
 
 ## Économie de contexte
 Tout ce qui est lu reste dans le contexte jusqu'à la fin de l'étape et est relu à chaque tour : lire peu, lire ciblé.
