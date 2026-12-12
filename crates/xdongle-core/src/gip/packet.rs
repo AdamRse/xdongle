@@ -124,7 +124,14 @@ impl OutPacket {
     /// Rumble stop sent at init: all motors, maximum duration, repeat 0xeb
     /// ("required for some exotic gamepads to start input", xone).
     pub fn rumble_init(client: u8, sequence: u8) -> Self {
-        let data = [0, 0x0f, 0, 0, 0, 0, 0xff, 0, 0xeb];
+        Self::rumble(client, sequence, 0, 0)
+    }
+
+    /// Main motors at `left` / `right` (0..=100), trigger motors stopped,
+    /// until the next rumble packet: duration 0xff, repeat 0xeb, as xone
+    /// (`gip_gamepad_init_rumble`); effect timing is done by the host.
+    pub fn rumble(client: u8, sequence: u8, left: u8, right: u8) -> Self {
+        let data = [0, 0x0f, 0, 0, left, right, 0xff, 0, 0xeb];
         Self::build(cmd::RUMBLE, client, sequence, &data)
     }
 }
