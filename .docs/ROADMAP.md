@@ -90,8 +90,12 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - Manette virtuelle créée après IDENTIFY (repli : 1ʳᵉ entrée). ✅
 - Validation : pas de manette Series/Elite (trames simulées seulement). Non-régression One S `scripts/model-test.sh` ✅ 2026-12-12 : IDENTIFY à ~65 ms, création, boutons, extinction/rallumage OK, 0 Partage/palette, 0 warn.
 
-## 10 — Autres modèles de dongle 🔲
-- `02fe`, `02f9`, `091e` : firmware déjà dans la table (étape 01) ; vérifier init, tests par retours utilisateurs.
+## 10 — Autres modèles de dongle ✅ (non testé sur 02fe/02f9/091e)
+- Init : aucune différence par modèle (xone, xow), seul le firmware change. ✅
+- Firmwares 02fe/02f9/091e téléchargés et vérifiés hors ligne (SHA-256, en-tête) ; build attendu par modèle, warn si autre. ✅
+- Chip id journalisé (info). ✅
+- `scripts/dongle-report.sh` : rapport pour testeurs (masque MAC/série). Essai 02e6 ✅ 2026-12-12 : init, firmware reconnu, manette, boutons, 0 warn.
+- Reste : retours d'utilisateurs avec ces dongles.
 
 ## 11 — Paquet .deb 🔲
 - Paquet Debian (binaire, udev, systemd, postinst qui récupère le firmware après acceptation de la licence).

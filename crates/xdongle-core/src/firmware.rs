@@ -77,6 +77,13 @@ impl FirmwareHeader {
     pub fn build_time_str(&self) -> BuildTime<'_> {
         BuildTime(&self.build_time)
     }
+
+    /// Whether this is the firmware Microsoft published for `model` (same
+    /// build time). `false` means a file meant for another dongle model, or
+    /// an unknown version: it may still work, but it is worth a warning.
+    pub fn is_published_for(&self, model: &DongleModel) -> bool {
+        self.build_time.as_slice() == model.firmware_build.as_bytes()
+    }
 }
 
 /// Display helper for [`FirmwareHeader::build_time`].

@@ -14,7 +14,8 @@ La manette apparaît comme une manette standard, utilisable par les jeux (Steam,
 
 ## Matériel
 - Dongle testé : **Xbox Wireless Adapter for Windows, modèle 2015** (`045e:02e6`, le « gros » modèle).
-- Prévus mais non testés : modèle slim 2017 (`045e:02fe`), adaptateurs intégrés (`045e:02f9`, `045e:091e`).
+- Prévus mais non testés : modèle slim 2017 (`045e:02fe`), adaptateurs intégrés (`045e:02f9`, `045e:091e`). Leurs firmwares sont vérifiés et l'initialisation est la même que pour le 2015 : ils devraient fonctionner.
+- **Tu as un de ces dongles ?** Lance `./scripts/dongle-report.sh` (sans sudo, ~5 min, questions o/n) puis joins `outputs/dongle-report.txt` à un ticket GitHub, que ça marche ou non. Les adresses MAC et numéros de série y sont en partie masqués.
 
 Pour connaître ton modèle : `lsusb | grep 045e`.
 
@@ -91,6 +92,8 @@ Arrête le service (manettes et dongle éteints proprement), retire le programme
 *Section complétée au fil des étapes.*
 
 - **`xdongled --probe` : « Firmware: not found »** : lancer `./scripts/fetch-firmware.sh`.
+- **« not the firmware published for this dongle »** (`--probe` ou journaux) : le fichier firmware trouvé est celui d'un autre modèle de dongle (ex. fichier de xow). Ça peut marcher ; sinon lancer `./scripts/fetch-firmware.sh`.
+- **Dongle autre que le 2015 qui ne marche pas** : `./scripts/dongle-report.sh` et joindre `outputs/dongle-report.txt` à un ticket.
 - **`--probe` : « Access … root only » (WARN)** : normal, seul le service (root) accède au dongle. En `FAIL` (service non installé) : `./scripts/install.sh`.
 - **Le service ne démarre pas au branchement** : `systemctl status xdongled` et `journalctl -u xdongled -b`. Code de sortie 69 = pas de dongle ou pas de firmware (pas de relance automatique : corriger puis rebrancher). Relancer `./scripts/install.sh` en cas de doute.
 - **Après une mise en veille, la manette ne se reconnecte pas** : attendre ~10 s puis appuyer sur son bouton Xbox ; sinon débrancher/rebrancher le dongle. Transmettre `journalctl -u xdongled -b`.
@@ -175,6 +178,7 @@ L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.
 **État au 2026-12-12 : étape 09 faite** (Series X|S / Elite codés, non testés faute de manette ; non-régression One S OK). Vibrations (08) et performance (07) validées. Prochaine : étape 10 (autres modèles de dongle).
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
+- `./scripts/dongle-report.sh` (≈ 3 à 5 min) : rapport complet sur le dongle (USB, firmware, init, manette, boutons) dans `outputs/dongle-report.txt`. Aussi utilisé pour les retours sur les dongles non testés.
 - `./scripts/model-test.sh` (≈ 3 min) : non-régression avec une manette One S (création de la manette virtuelle après identification, boutons, extinction/rallumage, aucun bouton Partage/palette fantôme).
 - `./scripts/rumble-test.sh` (≈ 3 min) : installe la version en cours, fait vibrer la manette avec `fftest` (paquet `joystick`, installé si besoin), test en jeu facultatif.
 - `./scripts/perf-test.sh` (≈ 4 min) : installe la version en cours, mesure le CPU du service au repos puis en utilisation, et la latence ajoutée.
@@ -187,7 +191,7 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh` : étapes 04 à 09).
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh`, `dongle-report.sh` : étapes 04 à 10).
 - `dist/` : règle udev et service systemd installés par `install.sh`.
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).

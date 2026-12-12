@@ -216,7 +216,7 @@ impl<T: UsbTransport> Mt76<T> {
     fn init_radio_inner(&mut self) -> Result<()> {
         let mut id = [0u8; 4];
         self.read_efuse(regs::efuse::CHIP_ID, &mut id)?;
-        log::debug!("chip id {:02x}{:02x}", id[1], id[2]);
+        log::info!("chip id {:02x}{:02x}", id[1], id[2]);
 
         self.select_function(regs::FUNC_Q_SELECT, 1)?;
         self.set_power_mode(regs::RADIO_ON)?;

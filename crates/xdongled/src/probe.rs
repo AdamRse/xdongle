@@ -171,7 +171,18 @@ fn firmware<W: Write>(
                     h.build_time_str(),
                     h.ilm_len,
                     h.dlm_len
-                ))
+                ))?;
+                if h.is_published_for(d.model) {
+                    return Ok(());
+                }
+                r.line(
+                    Status::Warn,
+                    &format!(
+                        "Firmware: not the one published for this dongle (expected build {})",
+                        d.model.firmware_build
+                    ),
+                )?;
+                r.detail("It may work; if not: ./scripts/fetch-firmware.sh")
             }
             Err(e) => r.line(Status::Fail, &format!("Firmware {}: {e}", path.display())),
         },
