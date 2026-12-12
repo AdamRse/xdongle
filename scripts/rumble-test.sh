@@ -64,7 +64,8 @@ pad_node() {
     awk '/^I:/ { pad = 0 }
          /^N: Name="Microsoft/ { pad = 1 }
          pad && /^H: Handlers=/ {
-             for (i = 1; i <= NF; i++) if ($i ~ /^event/) { print $i; exit }
+             sub(/^H: Handlers=/, "")
+             for (i = 1; i <= NF; i++) if ($i ~ /^event[0-9]+$/) { print $i; exit }
          }' /proc/bus/input/devices
 }
 pad_visible() { [[ -n "$(pad_node)" ]]; }
@@ -134,6 +135,7 @@ say "2/4 Manette"
 echo "Allume la manette (bouton Xbox) et attends que son logo soit fixe."
 check controller_ready 60 log_has "controller ready"
 check gamepad_visible 15 pad_visible
+pad_visible || { echo "Manette virtuelle introuvable dans /proc/bus/input/devices."; exit 1; }
 node="/dev/input/$(pad_node)"
 record node "$node"
 
