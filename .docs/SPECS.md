@@ -89,7 +89,8 @@
 - `dist/xdongled.service` : root **sans capacité** (`CapabilityBoundingSet=` vide : root reste propriétaire des nœuds usbfs et de `/dev/uinput`), `PrivateNetwork`, `ProtectSystem=strict`, `DevicePolicy=closed` + `char-usb_device` + `/dev/uinput`, `RuntimeDirectory=xdongle`. `Restart=on-failure` (2 s, 5/60 s), `RestartPreventExitStatus=69`. Pas de `[Install]`, pas de `BindsTo` (le dongle se ré-énumère au démarrage du firmware).
 - Fin : le service sort seul au débranchement (code 0).
 - Veille : décalage `CLOCK_BOOTTIME − CLOCK_MONOTONIC` vérifié toutes les 2 s (`resume::SuspendWatch`, seuil 1 s) → ré-init complète. Dongle perdu (USB) → attente 10 s d'un dongle → ré-init ; sinon fin. Pas de D-Bus/logind.
-- Installation : `scripts/install.sh` (compile, firmware, `/usr/local/bin`, `/etc/udev/rules.d`, `/etc/systemd/system`, garde `mt76x2u`, `udevadm trigger`) ; `scripts/uninstall.sh` (`--purge` = firmware). `--root <dir>` : installation dans un dossier (tests, futur `.deb`).
+- Installation : `scripts/install.sh` (compile, firmware, `/usr/local/bin`, `/etc/udev/rules.d`, `/etc/systemd/system`, garde `mt76x2u`, `udevadm trigger`) ; `scripts/uninstall.sh` (`--purge` = firmware). `--root <dir>` : installation dans un dossier (tests).
+- Paquet `.deb` (étape 11) : `scripts/build-deb.sh` (dpkg-deb) ; `/usr/bin/xdongled`, `/usr/sbin/xdongle-fetch-firmware`, `/usr/lib/udev/rules.d/70-xdongle.rules`, `/usr/lib/systemd/system/xdongled.service`, `/usr/lib/modprobe.d/xdongle-mt76x2u.conf`, `/usr/lib/xdongle/mt76x2u-guard.sh`. Firmware (4 modèles) téléchargé au postinst, supprimé au purge. Exclusif avec l'installation par script (preinst la retire). Release GitHub sur tag `v*`.
 
 ## Exposition uinput (étape 05)
 - Identité : VID/PID de la manette (paquet Announce), version = firmware majeur.mineur (`0x0301`), bus `BUS_USB` (comme xpad ; xone : `BUS_VIRTUAL`, repli possible si un jeu la refuse) → reconnue nativement par SDL/Steam comme manette Xbox One.

@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Le service démarre tout seul au branchement du dongle (après `./scripts/install.sh`). Vibrations : faites. Series X|S (bouton Partage) et Elite (palettes) : pris en charge mais non testés sur matériel (retours bienvenus). Voir `.docs/ROADMAP.md`.
+> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Le service démarre tout seul au branchement du dongle (après installation du paquet `.deb` ou `./scripts/install.sh`). Vibrations : faites. Series X|S (bouton Partage) et Elite (palettes) : pris en charge mais non testés sur matériel (retours bienvenus). Voir `.docs/ROADMAP.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -20,6 +20,20 @@ La manette apparaît comme une manette standard, utilisable par les jeux (Steam,
 Pour connaître ton modèle : `lsusb | grep 045e`.
 
 ## Installation
+Deux méthodes, au choix (le paquet remplace automatiquement une installation faite par le script).
+
+### Paquet .deb (Debian, Ubuntu et dérivées — recommandé)
+Télécharger `xdongle_<version>_amd64.deb` depuis la page *Releases* du dépôt GitHub (ou le construire : `./scripts/build-deb.sh`, résultat dans `target/deb/`), puis :
+```bash
+sudo apt install ./xdongle_*_amd64.deb
+```
+- **Installer le paquet vaut acceptation des conditions d'utilisation Microsoft du firmware** (affichées pendant l'installation) : le firmware des 4 modèles de dongle est téléchargé depuis Windows Update dans `/usr/lib/firmware/xdongle` (internet nécessaire).
+- Si le téléchargement échoue (pas de réseau) : le paquet s'installe quand même ; relancer plus tard `sudo xdongle-fetch-firmware --all`.
+- Installe `/usr/bin/xdongled`, la règle udev, le service systemd et la règle `mt76x2u` dans `/usr/lib/…`, puis démarre le service si le dongle est branché.
+- Mise à jour : installer le nouveau `.deb` de la même façon.
+- Publier une version (mainteneur) : mettre `version` à jour dans `Cargo.toml`, commiter, puis `git tag v<version> && git push origin v<version>` : GitHub construit le `.deb` et crée la release.
+
+### Script (depuis les sources)
 Prérequis : Rust (voir « Reprendre le développement… », étape 3 : `./scripts/setup-dev.sh`), `cabextract` et `curl` pour le firmware.
 
 Dongle **branché**, dans le dossier du dépôt, en utilisateur normal (le mot de passe sudo est demandé quand il faut) :
@@ -82,6 +96,12 @@ sudo ./target/release/xdongled -v --capture ~/xdongle-capture.txt
 Écrit dans le fichier ce que la manette envoie (texte). Sert à écrire les tests des étapes suivantes.
 
 ## Désinstallation
+Paquet :
+```bash
+sudo apt remove xdongle    # garde le firmware (/usr/lib/firmware/xdongle)
+sudo apt purge xdongle     # retire aussi le firmware
+```
+Script :
 ```bash
 ./scripts/uninstall.sh            # garde le firmware
 ./scripts/uninstall.sh --purge    # retire aussi le firmware
@@ -91,8 +111,10 @@ Arrête le service (manettes et dongle éteints proprement), retire le programme
 ## Dépannage
 *Section complétée au fil des étapes.*
 
-- **`xdongled --probe` : « Firmware: not found »** : lancer `./scripts/fetch-firmware.sh`.
-- **« not the firmware published for this dongle »** (`--probe` ou journaux) : le fichier firmware trouvé est celui d'un autre modèle de dongle (ex. fichier de xow). Ça peut marcher ; sinon lancer `./scripts/fetch-firmware.sh`.
+- **`xdongled --probe` : « Firmware: not found »** : `sudo xdongle-fetch-firmware --all` (paquet) ou `./scripts/fetch-firmware.sh` (script).
+- **`apt install` : « firmware download failed »** : pas d'accès à Windows Update pendant l'installation ; relancer `sudo xdongle-fetch-firmware --all` une fois en ligne, puis débrancher/rebrancher le dongle.
+- **`--probe` : « Service partly installed »** : fichiers manquants ; paquet : `sudo apt install --reinstall xdongle`, script : `./scripts/install.sh`.
+- **« not the firmware published for this dongle »** (`--probe` ou journaux) : le fichier firmware trouvé est celui d'un autre modèle de dongle (ex. fichier de xow). Ça peut marcher ; sinon `sudo xdongle-fetch-firmware --all` (paquet) ou `./scripts/fetch-firmware.sh`.
 - **Dongle autre que le 2015 qui ne marche pas** : `./scripts/dongle-report.sh` et joindre `outputs/dongle-report.txt` à un ticket.
 - **`--probe` : « Access … root only » (WARN)** : normal, seul le service (root) accède au dongle. En `FAIL` (service non installé) : `./scripts/install.sh`.
 - **Le service ne démarre pas au branchement** : `systemctl status xdongled` et `journalctl -u xdongled -b`. Code de sortie 69 = pas de dongle ou pas de firmware (pas de relance automatique : corriger puis rebrancher). Relancer `./scripts/install.sh` en cas de doute.
@@ -161,7 +183,7 @@ cargo test --workspace
 Résultat attendu : aucune erreur, et `test result: ok` pour chaque bloc de tests.
 
 ### 5. Firmware et service (dongle branché)
-Le firmware n'est jamais dans le dépôt : `install.sh` le récupère sur la nouvelle machine.
+Le firmware n'est jamais dans le dépôt : `install.sh` (ou le paquet `.deb`) le récupère sur la nouvelle machine. Pour développer, préférer `install.sh` (installe la version en cours des sources ; les scripts de diagnostic l'utilisent).
 ```bash
 ./scripts/install.sh
 xdongled --probe
@@ -175,9 +197,10 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-12 : étape 09 faite** (Series X|S / Elite codés, non testés faute de manette ; non-régression One S OK). Vibrations (08) et performance (07) validées. Prochaine : étape 10 (autres modèles de dongle).
+**État au 2026-12-12 : étape 11 faite** (paquet `.deb`, publication par tag GitHub ; test d'installation sur matériel en attente : `./scripts/deb-test.sh`). Étapes 09 (Series X|S / Elite) et 10 (autres dongles) codées, non testées faute de matériel. Prochaine : étape 12 (optionnelle : chiffrement radio).
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
+- `./scripts/deb-test.sh` (≈ 5 min) : construit et installe le paquet `.deb` (remplace l'installation par script), vérifie firmware/service/manette, puis `apt remove` et `apt purge`, et te laisse choisir l'état final (paquet, script ou rien).
 - `./scripts/dongle-report.sh` (≈ 3 à 5 min) : rapport complet sur le dongle (USB, firmware, init, manette, boutons) dans `outputs/dongle-report.txt`. Aussi utilisé pour les retours sur les dongles non testés.
 - `./scripts/model-test.sh` (≈ 3 min) : non-régression avec une manette One S (création de la manette virtuelle après identification, boutons, extinction/rallumage, aucun bouton Partage/palette fantôme).
 - `./scripts/rumble-test.sh` (≈ 3 min) : installe la version en cours, fait vibrer la manette avec `fftest` (paquet `joystick`, installé si besoin), test en jeu facultatif.
@@ -191,8 +214,10 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh`, `dongle-report.sh` : étapes 04 à 10).
-- `dist/` : règle udev et service systemd installés par `install.sh`.
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), paquet (`build-deb.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh`, `dongle-report.sh`, `deb-test.sh` : étapes 04 à 11).
+- `dist/` : règle udev et service systemd (installés par `install.sh`, adaptés à `/usr` dans le paquet).
+- `packaging/deb/` : scripts du paquet Debian (`preinst`, `postinst`, `prerm`, `postrm`), `control.in`, `copyright`.
+- `.github/workflows/` : CI (`ci.yml`) et publication du `.deb` sur tag `v*` (`release.yml`).
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).
 
