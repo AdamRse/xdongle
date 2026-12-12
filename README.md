@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Le service démarre tout seul au branchement du dongle (après `./scripts/install.sh`). Vibrations, Series X|S/Elite : à venir. Voir `.docs/ROADMAP.md`.
+> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Le service démarre tout seul au branchement du dongle (après `./scripts/install.sh`). Vibrations : faites. Series X|S (bouton Partage) et Elite (palettes) : pris en charge mais non testés sur matériel (retours bienvenus). Voir `.docs/ROADMAP.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -53,6 +53,7 @@ xdongled --pair
 - Après une mise en veille du PC : le dongle est réinitialisé tout seul (quelques secondes), rallumer la manette avec son bouton Xbox.
 - Vérifier ce qu'elle envoie : `sudo evtest` puis choisir la ligne « Microsoft Xbox … ».
 - Zone morte des sticks : laissée aux jeux (réglable dans Steam), comme les pilotes officiels.
+- Manettes Series X|S : le bouton Partage envoie `KEY_RECORD`. Manettes Elite / Elite Series 2 : les 4 palettes arrière envoient `BTN_GRIPL`, `BTN_GRIPR`, `BTN_GRIPL2`, `BTN_GRIPR2` (codes du noyau ≥ 6.17, comme xpad et xone ; logiciels anciens : peuvent les ignorer). Elite Series 2 « Core » : palettes non gérées (comme xone). Non testé sur matériel.
 - Vibrations : les deux moteurs principaux (gauche fort, droit léger) répondent aux jeux. Les moteurs des gâchettes ne sont pas utilisés (comme xone et le pilote du noyau).
 - Désactiver les vibrations : `sudo systemctl edit xdongled`, ajouter
   ```ini
@@ -171,9 +172,10 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-12 : étape 07 validée** : délai ajouté ~14 µs en moyenne, CPU ~0,1 % au repos. Service automatique, appairage sans sudo, reprise après veille (06). Prochaine : étape 08 (vibrations).
+**État au 2026-12-12 : étape 09 faite** (Series X|S / Elite codés, non testés faute de manette ; non-régression One S OK). Vibrations (08) et performance (07) validées. Prochaine : étape 10 (autres modèles de dongle).
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
+- `./scripts/model-test.sh` (≈ 3 min) : non-régression avec une manette One S (création de la manette virtuelle après identification, boutons, extinction/rallumage, aucun bouton Partage/palette fantôme).
 - `./scripts/rumble-test.sh` (≈ 3 min) : installe la version en cours, fait vibrer la manette avec `fftest` (paquet `joystick`, installé si besoin), test en jeu facultatif.
 - `./scripts/perf-test.sh` (≈ 4 min) : installe la version en cours, mesure le CPU du service au repos puis en utilisation, et la latence ajoutée.
 - `./scripts/service-test.sh` (≈ 10 min ; `--warm` ≈ 5 min : veille, plantage, arrêt) : installation, branchement/débranchement, appairage sans sudo, veille, plantage simulé, arrêt propre.
@@ -185,7 +187,7 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh` : étapes 04 à 08).
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh` : étapes 04 à 09).
 - `dist/` : règle udev et service systemd installés par `install.sh`.
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).

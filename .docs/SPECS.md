@@ -95,8 +95,8 @@
 - Identité : VID/PID de la manette (paquet Announce), version = firmware majeur.mineur (`0x0301`), bus `BUS_USB` (comme xpad ; xone : `BUS_VIRTUAL`, repli possible si un jeu la refuse) → reconnue nativement par SDL/Steam comme manette Xbox One.
 - Nom : `Microsoft ` + modèle selon PID (`Announce::model`, ex. `Microsoft Xbox One S Controller` ; inconnu : `Microsoft Xbox Controller`).
 - Sticks bruts (fuzz 16, flat 128), pas de zone morte côté Xdongle : laissée aux jeux (choix utilisateur étape 05). Gâchettes 0..1023, croix −1..1.
-- Création à l'ANNOUNCE ; suppression à l'extinction (STATUS), au départ du client Wi-Fi et à l'arrêt du service.
-- Mapping (identique xpad/xone) : `BTN_A/B/X/Y`, `BTN_TL/TR`, `BTN_THUMBL/R`, `BTN_START` (Menu), `BTN_SELECT` (View), `BTN_MODE` (Guide), `ABS_X/Y/RX/RY` (−32768..32767, Y inversés par `!y` : haut = négatif), `ABS_Z/RZ` (0..1023), `ABS_HAT0X/Y` (croix). Series : `KEY_RECORD` (Partage). Elite : `BTN_GRIPL/L2/R/R2` (palettes).
+- Création après IDENTIFY (étape 09, comme xone : boutons connus), repli à la 1ʳᵉ entrée/Guide si pas d'IDENTIFY (sans Partage) ; suppression à l'extinction (STATUS), au départ du client Wi-Fi et à l'arrêt du service.
+- Mapping (identique xpad/xone) : `BTN_A/B/X/Y`, `BTN_TL/TR`, `BTN_THUMBL/R`, `BTN_START` (Menu), `BTN_SELECT` (View), `BTN_MODE` (Guide), `ABS_X/Y/RX/RY` (−32768..32767, Y inversés par `!y` : haut = négatif), `ABS_Z/RZ` (0..1023), `ABS_HAT0X/Y` (croix). Series : `KEY_RECORD` (Partage, si interface GUID Partage). Elite (`02e3`) / Elite 2 (`0b00`, Microsoft seulement) : `BTN_GRIPL/L2/R/R2` (`0x224..0x227`, noyau ≥ 6.17, choix utilisateur ; absents d'evdev 0.13 → `KeyCode::new`). Elite 2 Core non géré (comme xone). Touches déclarées seulement si le modèle les a (`gip::Profile`).
 
 ## Vibrations (étape 08)
 - uinput `FF_RUMBLE` + `FF_GAIN`, 16 effets ; `--no-rumble` → aucune capacité FF (choix utilisateur : option CLI, réglage service par drop-in systemd).

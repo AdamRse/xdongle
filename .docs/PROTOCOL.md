@@ -255,7 +255,12 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - `buttons u16` : `BIT(2)` Menu · `3` View · `4` A · `5` B · `6` X · `7` Y · `8` haut · `9` bas · `10` gauche · `11` droite · `12` LB · `13` RB · `14` L3 · `15` R3.
 - `LT u16`, `RT u16` (0..1023) · `LX, LY, RX, RY i16` (Y à inverser : `!y`).
 - Partage (Series, si interface GUID Partage) : octet `data[len − 18]` (`len − 26` si DLI aussi).
-- Elite (`02e3`) : palettes `data[28]` ; Elite 2 (`0b00`) fw ≤ 4.x : `data[14]` ; ≤ 5.10 : `data[18]` ; ≥ 5.11 : paquet FIRMWARE.
+- Partage : octet entier, ≠ 0 = enfoncé ; `len < offset` → ignoré.
+- Palettes (xone `gip_gamepad_query_paddles`, VID `045e` seulement ; version = fw majeur.mineur) : Elite (`02e3`) `data[28]` ; Elite 2 (`0b00`) fw ≤ 4.x : `data[14]` ; ≤ 5.10 : `data[18]` ; ≥ 5.11 : FIRMWARE `0x0c` (≥ 16 o, `data[14]` palettes, `data[15]` profil ignoré), après `0x4d`.
+- Bits P1..P4 = bits 0..3. Elite 2 : P1 → `GRIPR`, P2 → `GRIPR2`, P3 → `GRIPL`, P4 → `GRIPL2`. Elite : P2 → `GRIPR`, P4 → `GRIPR2`, P1 → `GRIPL`, P3 → `GRIPL2`.
+- `0x4d` : options `ACK|client` (pas INTERNAL), `[07 00]`, envoyé juste après POWER on (xone `gip_init_extra_data`).
+- Aucune particularité PID Series (`0b12`/`0b13`) dans xone : tout passe par les GUID IDENTIFY.
+- Constaté (09, One S) : IDENTIFY reçu ~65 ms après ANNOUNCE.
 
 ### RUMBLE (`0x09`, 9 o)
 - `0` · `moteurs` (`BIT(0)` droit, `BIT(1)` gauche, `BIT(2)` gâchette D, `BIT(3)` gâchette G) · `LT` · `RT` · `gauche` · `droit` (0..100) · `durée` (×10 ms, `0xff` = max) · `délai` · `répétitions`.
