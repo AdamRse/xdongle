@@ -171,7 +171,9 @@ fn real_uinput_rumble_round_trip() {
         d
     })
     .unwrap();
-    let mut pad = Uinput { rumble: true }.create(&announce).unwrap();
+    let mut pad = Uinput { rumble: true }
+        .create(&announce, &xdongle_core::gip::Profile::default())
+        .unwrap();
     let node = pad
         .dev
         .enumerate_dev_nodes_blocking()
@@ -244,4 +246,57 @@ fn real_uinput_rumble_round_trip() {
             FfEvent::Erase { id },
         ]
     );
+}
+
+/// Real uinput: the Share and paddle codes are accepted by the kernel and
+/// listed by the device (`cargo test -- --ignored`).
+#[test]
+#[ignore = "needs /dev/uinput"]
+fn real_uinput_share_and_paddles() {
+    use std::time::{Duration, Instant};
+    use xdongle_core::gip::report::GUID_SHARE;
+    use xdongle_core::gip::{Identify, Profile};
+
+    let announce = Announce::parse(&{
+        let mut d = vec![
+            0x7e, 0xed, 1, 2, 3, 4, 0, 0, 0x5e, 0x04, 0x00, 0x0b, 5, 0, 11, 0,
+        ];
+        d.extend_from_slice(&[0; 12]);
+        d
+    })
+    .unwrap();
+    let mut desc = vec![0u8; 32];
+    desc[26] = 16;
+    desc[28] = 20;
+    desc.extend_from_slice(&[1, 1, 0, b'G', 1]);
+    desc.extend_from_slice(&GUID_SHARE);
+    let profile = Profile::new(&announce, Identify::parse(&desc).as_ref());
+    assert!(profile.has_share() && profile.paddles.any());
+
+    let mut pad = Uinput { rumble: false }
+        .create(&announce, &profile)
+        .unwrap();
+    let node = pad
+        .dev
+        .enumerate_dev_nodes_blocking()
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap();
+    let start = Instant::now();
+    let dev = loop {
+        match evdev::Device::open(&node) {
+            Ok(d) => break d,
+            Err(e) if start.elapsed() > Duration::from_secs(2) => {
+                unreachable!("cannot open {}: {e}", node.display())
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    let keys = dev.supported_keys().unwrap();
+    for (_, code) in EXTRA {
+        assert!(keys.contains(code), "{code:?}");
+    }
+    pad.emit(&[key(KeyCode::KEY_RECORD, true), key(EXTRA[0].1, true)])
+        .unwrap();
 }
