@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Xdongle package: download the Microsoft firmware of the dongles, release a
+# plugged-in dongle from mt76x2u and start the service if it is plugged in.
+set -e
+
+FW=/usr/lib/firmware/xdongle
+
+case "$1" in
+configure)
+    cat <<MSG
+xdongle: the dongle firmware is proprietary software owned by Microsoft.
+         It is downloaded from Windows Update and is subject to the
+         Microsoft terms of use (https://www.microsoft.com/en-us/legal/terms-of-use).
+         Installing this package means you accept them.
+MSG
+    if ! /usr/sbin/xdongle-fetch-firmware --all --accept-license --dest "$FW"; then
+        echo "xdongle: WARNING: firmware download failed (network?)."
+        echo "         Retry later with: sudo xdongle-fetch-firmware --all"
+    fi
+
+    # The modprobe rule (/usr/lib/modprobe.d) acts at the next plug; release
+    # a dongle that the Wi-Fi driver holds right now.
+    /usr/lib/xdongle/mt76x2u-guard.sh release || true
+
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+    fi
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules || true
+        # Start the service now if a dongle is plugged in.
+        for pid in 02e6 02fe 02f9 091e; do
+            udevadm trigger --action=add --subsystem-match=usb \
+                --attr-match=idVendor=045e --attr-match=idProduct="$pid" || true
+        done
+    fi
+    echo "xdongle: ready. Plug in the dongle, then pair a controller with"
+    echo "         'xdongled --pair' or the dongle button. Check: xdongled --probe"
+    ;;
+esac
+
+exit 0

@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Xdongle package: remove a previous installation made by scripts/install.sh
+# (its files in /usr/local and /etc would shadow the packaged ones) and keep
+# its firmware.
+set -e
+
+OLD_FW=/usr/local/lib/firmware/xdongle
+FW=/usr/lib/firmware/xdongle
+
+case "$1" in
+install | upgrade)
+    if [ -e /usr/local/bin/xdongled ] || [ -e /etc/systemd/system/xdongled.service ] ||
+        [ -e /etc/udev/rules.d/70-xdongle.rules ]; then
+        echo "xdongle: removing the previous installation made by scripts/install.sh"
+        if [ -d /run/systemd/system ]; then
+            systemctl stop xdongled.service 2>/dev/null || true
+        fi
+        rm -f /usr/local/bin/xdongled
+        # Only remove the files written by Xdongle.
+        for f in /etc/systemd/system/xdongled.service /etc/udev/rules.d/70-xdongle.rules \
+            /etc/modprobe.d/xdongle-mt76x2u.conf; do
+            if [ -f "$f" ] && grep -q 'Xdongle' "$f"; then
+                rm -f "$f"
+            fi
+        done
+    fi
+    if [ -d "$OLD_FW" ]; then
+        # Checked again (SHA-256) by xdongle-fetch-firmware in postinst.
+        mkdir -p "$FW"
+        for f in "$OLD_FW"/xdongle_*.bin; do
+            [ -f "$f" ] || continue
+            [ -e "$FW/${f##*/}" ] || cp -p "$f" "$FW/"
+        done
+        rm -rf "$OLD_FW"
+        rmdir --ignore-fail-on-non-empty /usr/local/lib/firmware 2>/dev/null || true
+    fi
+    ;;
+esac
+
+exit 0

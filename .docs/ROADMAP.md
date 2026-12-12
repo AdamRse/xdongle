@@ -97,9 +97,11 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - `scripts/dongle-report.sh` : rapport pour testeurs (masque MAC/série). Essai 02e6 ✅ 2026-12-12 : init, firmware reconnu, manette, boutons, 0 warn.
 - Reste : retours d'utilisateurs avec ces dongles.
 
-## 11 — Paquet .deb 🔲
-- Paquet Debian (binaire, udev, systemd, postinst qui récupère le firmware après acceptation de la licence).
-- Désinstallation propre (`apt remove/purge`).
+## 11 — Paquet .deb ✅ (test d'installation sur matériel en attente : `scripts/deb-test.sh`)
+- Paquet Debian (binaire, udev, systemd, postinst qui récupère le firmware ; licence acceptée par l'installation).
+- Désinstallation propre (`apt remove` garde le firmware, `apt purge` le retire).
+- Remplace une installation faite par `scripts/install.sh`.
+- Construction : `scripts/build-deb.sh` ; publication GitHub sur tag `v*` (`.github/workflows/release.yml`).
 - README mis à jour.
 
 ## 12 — Authentification et chiffrement radio (optionnel) 🔲

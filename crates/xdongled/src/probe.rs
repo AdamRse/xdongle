@@ -46,13 +46,46 @@ impl<W: Write> Report<W> {
     }
 }
 
-/// Files written by `scripts/install.sh`, relative to `/`.
+/// Files of one installation method, relative to `/`. The first three make
+/// the service; the last one is the mt76x2u rule.
+struct Layout {
+    name: &'static str,
+    files: [&'static str; 4],
+    fix: &'static str,
+}
+
+/// Files written by `scripts/install.sh`.
 const INSTALLED: [&str; 4] = [
     "usr/local/bin/xdongled",
     "etc/udev/rules.d/70-xdongle.rules",
     "etc/systemd/system/xdongled.service",
     "etc/modprobe.d/xdongle-mt76x2u.conf",
 ];
+
+/// Files of the Debian package (`scripts/build-deb.sh`).
+const PACKAGED: [&str; 4] = [
+    "usr/bin/xdongled",
+    "usr/lib/udev/rules.d/70-xdongle.rules",
+    "usr/lib/systemd/system/xdongled.service",
+    "usr/lib/modprobe.d/xdongle-mt76x2u.conf",
+];
+
+const LAYOUTS: [Layout; 2] = [
+    Layout {
+        name: "Debian package",
+        files: PACKAGED,
+        fix: "sudo apt install --reinstall xdongle",
+    },
+    Layout {
+        name: "scripts/install.sh",
+        files: INSTALLED,
+        fix: "./scripts/install.sh",
+    },
+];
+
+/// Hint printed when the firmware is missing or wrong.
+const FETCH_HINT: &str =
+    "sudo xdongle-fetch-firmware --all (package) or ./scripts/fetch-firmware.sh";
 
 /// Run the probe, print the report on stdout. Returns `true` if everything
 /// needed to run the service is in place.
@@ -156,7 +189,7 @@ fn firmware<W: Write>(
         for c in &candidates {
             r.detail(&c.display().to_string())?;
         }
-        return r.detail("Install it with: ./scripts/fetch-firmware.sh");
+        return r.detail(&format!("Install it with: {FETCH_HINT}"));
     };
     match firmware::load(path) {
         Ok(data) => match Firmware::parse(&data) {
@@ -182,41 +215,59 @@ fn firmware<W: Write>(
                         d.model.firmware_build
                     ),
                 )?;
-                r.detail("It may work; if not: ./scripts/fetch-firmware.sh")
+                r.detail(&format!("It may work; if not: {FETCH_HINT}"))
             }
             Err(e) => r.line(Status::Fail, &format!("Firmware {}: {e}", path.display())),
         },
         Err(e) => {
             r.line(Status::Fail, &format!("Firmware: {e}"))?;
-            r.detail("Reinstall it with: ./scripts/fetch-firmware.sh")
+            r.detail(&format!("Reinstall it with: {FETCH_HINT}"))
         }
     }
 }
 
-/// Check the files of `scripts/install.sh` under `root`; `true` if all
-/// are there.
+/// Check the files of the package or of `scripts/install.sh` under `root`;
+/// `true` if one of them is complete.
 fn installation<W: Write>(r: &mut Report<W>, root: &Path) -> io::Result<bool> {
-    let missing: Vec<&str> = INSTALLED
-        .into_iter()
-        .filter(|f| !root.join(f).exists())
-        .collect();
-    if missing.is_empty() {
-        r.line(
-            Status::Ok,
-            "Service installed (starts when the dongle is plugged in)",
-        )?;
-        return Ok(true);
-    }
-    // The mt76x2u rule may predate the service (manual fallback).
-    if INSTALLED[..3].iter().all(|f| missing.contains(f)) {
-        r.line(Status::Warn, "Service not installed")?;
-        r.detail("Run ./scripts/install.sh to start it automatically.")?;
-    } else {
-        r.line(Status::Fail, "Service partly installed")?;
-        for f in missing {
-            r.detail(&format!("missing: /{f}"))?;
+    let mut partial = None;
+    for layout in &LAYOUTS {
+        let missing: Vec<&str> = layout
+            .files
+            .into_iter()
+            .filter(|f| !root.join(f).exists())
+            .collect();
+        if missing.is_empty() {
+            r.line(
+                Status::Ok,
+                &format!(
+                    "Service installed ({}; starts when the dongle is plugged in)",
+                    layout.name
+                ),
+            )?;
+            return Ok(true);
         }
-        r.detail("Run ./scripts/install.sh again.")?;
+        // The mt76x2u rule may predate the service (manual fallback).
+        if partial.is_none() && !layout.files[..3].iter().all(|f| missing.contains(f)) {
+            partial = Some((layout, missing));
+        }
+    }
+    match partial {
+        Some((layout, missing)) => {
+            r.line(
+                Status::Fail,
+                &format!("Service partly installed ({})", layout.name),
+            )?;
+            for f in missing {
+                r.detail(&format!("missing: /{f}"))?;
+            }
+            r.detail(&format!("Fix: {}", layout.fix))?;
+        }
+        None => {
+            r.line(Status::Warn, "Service not installed")?;
+            r.detail(
+                "Install the xdongle package or run ./scripts/install.sh to start it automatically.",
+            )?;
+        }
     }
     Ok(false)
 }
@@ -255,7 +306,9 @@ fn access<W: Write>(r: &mut Report<W>, node: &Path, what: &str, installed: bool)
                 Status::Fail,
                 &format!("Access to {what}: permission denied on {}", node.display()),
             )?;
-            r.detail("Install the service (./scripts/install.sh) or run with sudo.")
+            r.detail(
+                "Install the service (xdongle package or ./scripts/install.sh) or run with sudo.",
+            )
         }
         Err(e) => r.line(
             Status::Fail,
@@ -339,6 +392,35 @@ mod tests {
             failed: false,
         };
         assert!(installation(&mut r, &root).unwrap());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn installation_accepts_the_package() {
+        let root = std::env::temp_dir().join(format!("xdongle-probe2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut r = Report {
+            out: Vec::new(),
+            failed: false,
+        };
+        let path = root.join(PACKAGED[0]);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+        assert!(!installation(&mut r, &root).unwrap());
+        assert!(r.failed, "a partial package is an error");
+
+        for f in &PACKAGED[1..] {
+            let path = root.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let mut r = Report {
+            out: Vec::new(),
+            failed: false,
+        };
+        assert!(installation(&mut r, &root).unwrap());
+        let text = String::from_utf8(r.out).unwrap();
+        assert!(text.contains("Debian package"), "{text}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

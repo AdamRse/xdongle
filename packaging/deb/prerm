@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Xdongle package: stop the service (turns the controllers and the dongle
+# off cleanly) before its binary is removed or replaced.
+set -e
+
+case "$1" in
+remove | upgrade | deconfigure)
+    if [ -d /run/systemd/system ]; then
+        systemctl stop xdongled.service 2>/dev/null || true
+    fi
+    ;;
+esac
+
+exit 0

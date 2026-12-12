@@ -34,6 +34,7 @@ Options:
   --accept-license   accept the Microsoft terms of use without prompting
   --pid <pid>        dongle product id (02e6, 02fe, 02f9, 091e); repeatable.
                      Default: detect the dongles currently plugged in.
+  --all              all dongle models (no detection)
   --dest <dir>       install directory (default: $DEFAULT_DEST).
                      sudo is only used if <dir> is not writable.
   -h, --help         show this help
@@ -52,6 +53,7 @@ pids=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --accept-license) accept=1 ;;
+        --all) pids=(02e6 02fe 02f9 091e) ;;
         --pid)
             [ $# -ge 2 ] || die "--pid needs a value"
             pids+=("${2,,}")
@@ -136,6 +138,11 @@ extract() { # <cab> <file> <outdir>
 
 for pid in "${pids[@]}"; do
     IFS='|' read -r url file sha <<<"${FIRMWARE[$pid]}"
+    target="$dest/xdongle_$pid.bin"
+    if [ -f "$target" ] && [ "$(sha256sum "$target" | cut -d ' ' -f 1)" = "$sha" ]; then
+        echo "==> [$pid] Already installed: $target"
+        continue
+    fi
     work="$tmp/$pid"
     mkdir -p "$work/out"
 
@@ -152,7 +159,6 @@ for pid in "${pids[@]}"; do
     actual="$(sha256sum "$bin" | cut -d ' ' -f 1)"
     [ "$actual" = "$sha" ] || die "[$pid] checksum mismatch: expected $sha, got $actual"
 
-    target="$dest/xdongle_$pid.bin"
     echo "==> [$pid] Installing $target"
     if mkdir -p "$dest" 2>/dev/null && [ -w "$dest" ]; then
         install -m 0644 "$bin" "$target"
