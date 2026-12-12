@@ -53,6 +53,14 @@ xdongled --pair
 - Après une mise en veille du PC : le dongle est réinitialisé tout seul (quelques secondes), rallumer la manette avec son bouton Xbox.
 - Vérifier ce qu'elle envoie : `sudo evtest` puis choisir la ligne « Microsoft Xbox … ».
 - Zone morte des sticks : laissée aux jeux (réglable dans Steam), comme les pilotes officiels.
+- Vibrations : les deux moteurs principaux (gauche fort, droit léger) répondent aux jeux. Les moteurs des gâchettes ne sont pas utilisés (comme xone et le pilote du noyau).
+- Désactiver les vibrations : `sudo systemctl edit xdongled`, ajouter
+  ```ini
+  [Service]
+  ExecStart=
+  ExecStart=/usr/local/bin/xdongled --no-rumble
+  ```
+  puis `sudo systemctl restart xdongled` (pour annuler : `sudo systemctl revert xdongled`).
 
 ### Lancer à la main (développement)
 ```bash
@@ -99,6 +107,7 @@ Arrête le service (manettes et dongle éteints proprement), retire le programme
 - **« cannot create the gamepad »** dans les journaux : `/dev/uinput` inaccessible. Vérifier que le module est chargé (`ls /dev/uinput`, sinon `sudo modprobe uinput`).
 - **Manette connectée mais absente des jeux** : vérifier qu'elle apparaît dans `sudo evtest`. Si oui, relancer le jeu ou Steam après avoir connecté la manette. Le diagnostic complet : `./scripts/uinput-test.sh`.
 - **Retard ressenti sur la manette** : à l'arrêt du service, le journal donne le délai ajouté par Xdongle (`journalctl -u xdongled -b | grep latency`) : moyenne attendue bien sous 1 ms. Avec `-v`, le résumé est aussi écrit toutes les 5 minutes. Mesure complète (CPU au repos, latence) : `./scripts/perf-test.sh`.
+- **Pas de vibration** : vérifier que le jeu les active et que le service ne tourne pas avec `--no-rumble` (`systemctl cat xdongled`). Test seul : `./scripts/rumble-test.sh`. Journaux détaillés (une ligne par ordre de vibration) : service lancé avec `-v`.
 - **Un stick fait dériver le personnage** : augmenter la zone morte dans le jeu ou dans Steam (Paramètres > Manette).
 - **Appairage : rien ne se passe** : maintenir le bouton d'appairage de la manette jusqu'au clignotement rapide de son logo, manette près du dongle. Relancer `--pair` (60 s max). Essayer aussi le service avec `--no-pair-scan` (le dongle reste sur un seul canal radio pendant l'appairage). Si ça persiste : relancer le service avec `-v` et transmettre les logs.
 - **Après l'arrêt de `xdongled`, l'interface `wlx…` réapparaît** : normal si la règle `mt76x2u` n'est pas installée (`install.sh` l'installe).
@@ -165,6 +174,7 @@ L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.
 **État au 2026-12-12 : étape 07 validée** : délai ajouté ~14 µs en moyenne, CPU ~0,1 % au repos. Service automatique, appairage sans sudo, reprise après veille (06). Prochaine : étape 08 (vibrations).
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
+- `./scripts/rumble-test.sh` (≈ 3 min) : installe la version en cours, fait vibrer la manette avec `fftest` (paquet `joystick`, installé si besoin), test en jeu facultatif.
 - `./scripts/perf-test.sh` (≈ 4 min) : installe la version en cours, mesure le CPU du service au repos puis en utilisation, et la latence ajoutée.
 - `./scripts/service-test.sh` (≈ 10 min ; `--warm` ≈ 5 min : veille, plantage, arrêt) : installation, branchement/débranchement, appairage sans sudo, veille, plantage simulé, arrêt propre.
 - `./scripts/uinput-test.sh` (≈ 5 min) : manette virtuelle (création, boutons, sticks, gâchettes, suppression, test en jeu facultatif). Installe `evtest` si besoin.
@@ -175,7 +185,7 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh` : étapes 04, 05, 06, 07).
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh` : étapes 04 à 08).
 - `dist/` : règle udev et service systemd installés par `install.sh`.
 - `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).

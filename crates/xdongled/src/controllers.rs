@@ -6,9 +6,15 @@
 //! gets a virtual gamepad ([`Gamepad`]), removed when it turns off or leaves.
 //! All buffers are allocated once, when the reader starts (the gamepad when
 //! the controller announces itself): input reports never allocate.
+//! Rumble requests are read by the [`crate::ff`] thread through
+//! [`Controllers::ff_fds`] / [`Controllers::ff_read`].
 
+use std::os::fd::OwnedFd;
+
+use crate::ff::Waker;
 use crate::gamepad::{self, Backend, Gamepad};
 use xdongle_core::gip::report::Buttons;
+use xdongle_core::gip::rumble::FfEvent;
 use xdongle_core::gip::{
     Battery, HostEvent, Identify, InputReport, Notice, ReceiveError, Receiver,
 };
@@ -29,6 +35,7 @@ struct Slot<P> {
 pub struct Controllers<B: Backend> {
     slots: Vec<Slot<B::Pad>>,
     backend: B,
+    waker: Option<Waker>,
 }
 
 impl<B: Backend> Controllers<B> {
@@ -46,18 +53,76 @@ impl<B: Backend> Controllers<B> {
                 })
                 .collect(),
             backend,
+            waker: None,
+        }
+    }
+
+    /// Tell `waker` whenever a gamepad is created or removed.
+    pub fn set_waker(&mut self, waker: Waker) {
+        self.waker = Some(waker);
+    }
+
+    fn changed(&self) {
+        if let Some(w) = &self.waker {
+            w.wake();
+        }
+    }
+
+    /// Add the descriptors to watch for rumble requests to `out`, as
+    /// `(wcid, duplicate)`.
+    pub fn ff_fds(&self, out: &mut Vec<(u8, OwnedFd)>) {
+        for (wcid, slot) in (1..=MAX_WCID).zip(&self.slots) {
+            if let Some(fd) = slot.pad.as_ref().and_then(Gamepad::ff_fd) {
+                match fd.try_clone_to_owned() {
+                    Ok(fd) => out.push((wcid, fd)),
+                    Err(e) => log::warn!("client {wcid}: rumble unavailable: {e}"),
+                }
+            }
+        }
+    }
+
+    /// Read the pending rumble requests of client `wcid`; `emit` gets
+    /// them with the association id. A failing gamepad is removed.
+    pub fn ff_read(&mut self, wcid: u8, emit: &mut impl FnMut(u32, FfEvent)) {
+        let Some(slot) = usize::from(wcid)
+            .checked_sub(1)
+            .and_then(|i| self.slots.get_mut(i))
+        else {
+            return;
+        };
+        let assoc_id = slot.assoc_id;
+        let Some(pad) = &mut slot.pad else { return };
+        if let Err(e) = pad.ff_read(&mut |ev| {
+            log::trace!("client {wcid}: {ev:?}");
+            emit(assoc_id, ev);
+        }) {
+            log::warn!("client {wcid}: gamepad read failed, removed: {e}");
+            slot.pad = None;
+            self.changed();
         }
     }
 
     /// Remove the gamepads of the clients that left: `current(wcid)` is the
     /// association id of client `wcid` now (0 if none).
     pub fn retain(&mut self, current: impl Fn(u8) -> u32) {
+        let mut changed = false;
         for (wcid, slot) in (1..=MAX_WCID).zip(&mut self.slots) {
             if slot.pad.is_some() && current(wcid) != slot.assoc_id {
                 slot.pad = None;
+                changed = true;
                 log::info!("client {wcid}: gone, gamepad removed");
             }
         }
+        if changed {
+            self.changed();
+        }
+    }
+
+    /// Gamepad of client `wcid`, mutable.
+    #[cfg(test)]
+    pub fn pad_mut(&mut self, wcid: u8) -> Option<&mut B::Pad> {
+        let slot = self.slots.get_mut(usize::from(wcid).checked_sub(1)?)?;
+        slot.pad.as_mut().map(Gamepad::pad_mut)
     }
 
     /// Whether client `wcid` has a gamepad.
@@ -77,7 +142,12 @@ impl<B: Backend> Controllers<B> {
         payload: &[u8],
         emit: &mut impl FnMut(HostEvent),
     ) -> Result<usize, ReceiveError> {
-        let Self { slots, backend } = self;
+        let Self {
+            slots,
+            backend,
+            waker,
+        } = self;
+        let mut changed = false;
         let Some(slot) = usize::from(wcid)
             .checked_sub(1)
             .and_then(|i| slots.get_mut(i))
@@ -92,6 +162,7 @@ impl<B: Backend> Controllers<B> {
             slot.guide = false;
             slot.battery = None;
             if slot.pad.take().is_some() {
+                changed = true;
                 log::info!("client {wcid}: replaced, gamepad removed");
             }
         }
@@ -103,7 +174,7 @@ impl<B: Backend> Controllers<B> {
             pad,
             ..
         } = slot;
-        rx.process(payload, &mut |n| match n {
+        let result = rx.process(payload, &mut |n| match n {
             Notice::Send(p) => emit(HostEvent::Send(p)),
             Notice::Announce(a) => {
                 log::info!(
@@ -121,6 +192,7 @@ impl<B: Backend> Controllers<B> {
                     match backend.create(&a) {
                         Ok(p) => {
                             *pad = Some(Gamepad::new(p));
+                            changed = true;
                             log::info!("client {wcid}: gamepad \"{}\" created", gamepad::name(&a));
                         }
                         Err(e) => log::warn!(
@@ -148,6 +220,7 @@ impl<B: Backend> Controllers<B> {
                 if !s.connected {
                     log::info!("client {wcid}: controller turned off");
                     if pad.take().is_some() {
+                        changed = true;
                         log::info!("client {wcid}: gamepad removed");
                     }
                     emit(HostEvent::PoweredOff);
@@ -162,6 +235,7 @@ impl<B: Backend> Controllers<B> {
                 {
                     log::warn!("client {wcid}: gamepad write failed, removed: {e}");
                     *pad = None;
+                    changed = true;
                 }
                 if *guide != down {
                     *guide = down;
@@ -182,6 +256,7 @@ impl<B: Backend> Controllers<B> {
                 {
                     log::warn!("client {wcid}: gamepad write failed, removed: {e}");
                     *pad = None;
+                    changed = true;
                 }
             }
             Notice::Other { header, data } => log::debug!(
@@ -190,7 +265,11 @@ impl<B: Backend> Controllers<B> {
                 header.options,
                 data.len()
             ),
-        })
+        });
+        if changed && let Some(w) = waker {
+            w.wake();
+        }
+        result
     }
 }
 

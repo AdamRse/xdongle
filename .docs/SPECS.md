@@ -98,6 +98,13 @@
 - Création à l'ANNOUNCE ; suppression à l'extinction (STATUS), au départ du client Wi-Fi et à l'arrêt du service.
 - Mapping (identique xpad/xone) : `BTN_A/B/X/Y`, `BTN_TL/TR`, `BTN_THUMBL/R`, `BTN_START` (Menu), `BTN_SELECT` (View), `BTN_MODE` (Guide), `ABS_X/Y/RX/RY` (−32768..32767, Y inversés par `!y` : haut = négatif), `ABS_Z/RZ` (0..1023), `ABS_HAT0X/Y` (croix). Series : `KEY_RECORD` (Partage). Elite : `BTN_GRIPL/L2/R/R2` (palettes).
 
+## Vibrations (étape 08)
+- uinput `FF_RUMBLE` + `FF_GAIN`, 16 effets ; `--no-rumble` → aucune capacité FF (choix utilisateur : option CLI, réglage service par drop-in systemd).
+- Thread `xdongle-ff` : `poll` bloquant sur des dup des fd des manettes + eventfd (`ff::Waker`, réveillé à chaque création/suppression de manette et à l'arrêt) ; aucun réveil périodique. Verrou `Controllers` pris seulement pour lire (fd non bloquants).
+- Requêtes brutes (`FfEvent` : Upload/Erase/Play/Gain) → `Msg::Gip { HostEvent::Ff }` → `Host` : `Mixer` par client, paquet si niveaux changés, ≥ 10 ms entre paquets (dernier état), échéances dans `next_deadline`. Effets conservés si la même association ré-annonce.
+- Moteurs de gâchettes non pilotés (choix utilisateur, comme xone).
+- Tests réels uinput (`cargo test -- --ignored`, besoin d'accès à `/dev/uinput`) : `gamepad::tests::real_uinput_rumble_round_trip`, `ff::tests::requests_of_a_real_gamepad_reach_the_event_loop`.
+
 ## Performance
 - Aucune allocation dans la boucle de lecture des entrées (buffers préalloués, tailles fixes).
 - Latence ajoutée < 1 ms.

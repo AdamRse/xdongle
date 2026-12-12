@@ -5,7 +5,8 @@
 //! when it disappears and comes back within [`REAPPEAR_TIMEOUT`] (USB reset
 //! on resume); if it stays away, the service ends successfully.
 //!
-//! Threads: two USB readers ([`Readers`]), one signal forwarder, and this
+//! Threads: two USB readers ([`Readers`]), one rumble reader
+//! ([`FfThread`]), one signal forwarder, and this
 //! one, which owns the dongle and runs events and timers one at a time.
 
 use std::fmt;
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 use crate::capture::Capture;
 use crate::control::{self, Control};
 use crate::controllers::Controllers;
+use crate::ff::FfThread;
 use crate::gamepad::{Backend, Uinput};
 use crate::readers::{Msg, Readers};
 use crate::resume::{self, SuspendWatch};
@@ -94,6 +96,7 @@ pub fn run(
     firmware_override: Option<&Path>,
     capture_path: Option<&Path>,
     channel_scan: bool,
+    rumble: bool,
 ) -> anyhow::Result<()> {
     let (tx, rx) = mpsc::sync_channel::<Msg>(EVENT_QUEUE);
 
@@ -141,6 +144,7 @@ pub fn run(
         match run_dongle(
             firmware_override,
             channel_scan,
+            rumble,
             &tx,
             &rx,
             capture.as_ref(),
@@ -185,6 +189,7 @@ pub fn run(
 fn run_dongle(
     firmware_override: Option<&Path>,
     channel_scan: bool,
+    rumble: bool,
     tx: &mpsc::SyncSender<Msg>,
     rx: &Receiver<Msg>,
     capture: Option<&Arc<Capture>>,
@@ -231,7 +236,7 @@ fn run_dongle(
     }
     // Gamepads live with the readers; the loop removes those of departed
     // clients. All are removed when the readers stop.
-    let pads = Arc::new(Mutex::new(Controllers::new(Uinput)));
+    let pads = Arc::new(Mutex::new(Controllers::new(Uinput { rumble })));
     let readers = Readers::start(
         dongle.mt76().transport(),
         &dongle.rx_handler(),
@@ -241,6 +246,12 @@ fn run_dongle(
         latency,
     )
     .context("cannot start the USB readers")?;
+    let ff = if rumble {
+        Some(FfThread::start(&pads, tx).context("cannot start the rumble thread")?)
+    } else {
+        log::info!("rumble disabled");
+        None
+    };
 
     if let Some(c) = capture {
         let mt = dongle.mt76();
@@ -306,6 +317,9 @@ fn run_dongle(
         End::Unplugged | End::Resumed => {}
     }
     readers.stop();
+    if let Some(ff) = ff {
+        ff.stop();
+    }
     Ok(end)
 }
 

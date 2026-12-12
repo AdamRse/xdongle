@@ -6,6 +6,7 @@ mod capture;
 mod cli;
 mod control;
 mod controllers;
+mod ff;
 mod gamepad;
 mod pair;
 mod probe;
@@ -69,6 +70,7 @@ fn main() -> ExitCode {
             args.firmware.as_deref(),
             args.capture.as_deref(),
             !args.no_pair_scan,
+            !args.no_rumble,
         ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

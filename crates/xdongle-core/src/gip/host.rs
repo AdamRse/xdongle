@@ -8,10 +8,16 @@
 //! LED, rumble stop. If IDENTIFY never comes, the init is sent anyway after
 //! [`IDENTIFY_TIMEOUT`], as xow does (it never asks for IDENTIFY).
 //! Authentication is not done (step 12). See `.docs/PROTOCOL.md` §5.
+//!
+//! Rumble: the force-feedback requests of each client are mixed
+//! ([`Mixer`]) once it is ready; a RUMBLE packet goes out when the motor
+//! levels change, at most every [`RUMBLE_INTERVAL`] (controller firmware
+//! bug, xone `GIP_GP_RUMBLE_DELAY`): only the latest levels are sent.
 
 use std::time::{Duration, Instant};
 
 use super::report::Announce;
+use super::rumble::{FfEvent, Mixer};
 use super::{OutPacket, Sequence, power};
 use crate::mt76::client::MAX_WCID;
 
@@ -20,6 +26,9 @@ use crate::mt76::client::MAX_WCID;
 pub const POWER_ON_DELAY: Duration = Duration::from_millis(700);
 /// Give up waiting for IDENTIFY after this long and init anyway (xow).
 pub const IDENTIFY_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Minimum time between two RUMBLE packets to a controller.
+pub const RUMBLE_INTERVAL: Duration = Duration::from_millis(10);
 
 /// What the reader thread reports to the host about a client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +41,8 @@ pub enum HostEvent {
     Identified,
     /// STATUS says the controller went away (powered off).
     PoweredOff,
+    /// Force-feedback request of a game.
+    Ff(FfEvent),
 }
 
 /// Where the handshake of a client is.
@@ -51,11 +62,55 @@ pub enum Phase {
     Ready,
 }
 
+/// Rumble state of a client.
+#[derive(Debug, Clone, Copy, Default)]
+struct Rumble {
+    mixer: Mixer,
+    /// Levels last sent.
+    sent: (u8, u8),
+    /// When.
+    last: Option<Instant>,
+    /// When [`Host::tick`] must look again.
+    wake: Option<Instant>,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Slot {
     assoc_id: u32,
     announce: Announce,
     phase: Phase,
+    rumble: Rumble,
+}
+
+/// Send the rumble levels of client `wcid` if they changed and the
+/// interval allows it; plan the next look.
+fn rumble_step(
+    s: &mut Slot,
+    wcid: u8,
+    seq: &mut Sequence,
+    now: Instant,
+    send: &mut impl FnMut(u8, OutPacket),
+) {
+    let r = &mut s.rumble;
+    if s.phase != Phase::Ready {
+        r.wake = None;
+        return;
+    }
+    r.mixer.expire(now);
+    let want = r.mixer.levels(now);
+    let mut wake = r.mixer.next_change(now);
+    if want != r.sent {
+        let allowed = r.last.map_or(now, |t| t + RUMBLE_INTERVAL);
+        if now >= allowed {
+            log::debug!("client {wcid}: rumble {}/{}", want.0, want.1);
+            send(wcid, OutPacket::rumble(CLIENT, seq.take(), want.0, want.1));
+            r.sent = want;
+            r.last = Some(now);
+        } else {
+            wake = Some(wake.map_or(allowed, |w| w.min(allowed)));
+        }
+    }
+    r.wake = wake;
 }
 
 /// Handshake state of every client.
@@ -114,14 +169,28 @@ impl Host {
             HostEvent::Announce(announce) => {
                 let seq = self.seq.take();
                 let Some(slot) = self.slot(wcid) else { return };
-                if slot.is_some() {
-                    log::debug!("client {wcid} announced again: restarting the handshake");
-                }
+                // Same controller announcing again: its gamepad stays, so
+                // do the effects uploaded by the games.
+                let mixer = match slot {
+                    Some(s) => {
+                        log::debug!("client {wcid} announced again: restarting the handshake");
+                        if s.assoc_id == assoc_id {
+                            s.rumble.mixer
+                        } else {
+                            Mixer::new()
+                        }
+                    }
+                    None => Mixer::new(),
+                };
                 *slot = Some(Slot {
                     assoc_id,
                     announce,
                     phase: Phase::Identifying {
                         until: now + IDENTIFY_TIMEOUT,
+                    },
+                    rumble: Rumble {
+                        mixer,
+                        ..Rumble::default()
                     },
                 });
                 send(wcid, OutPacket::identify(CLIENT, seq));
@@ -141,6 +210,18 @@ impl Host {
                     && slot.is_some_and(|s| s.assoc_id == assoc_id)
                 {
                     *slot = None;
+                }
+            }
+            HostEvent::Ff(ev) => {
+                let seq = &mut self.seq;
+                if let Some(s) = usize::from(wcid)
+                    .checked_sub(1)
+                    .and_then(|i| self.slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                    && s.assoc_id == assoc_id
+                {
+                    s.rumble.mixer.apply(ev, now);
+                    rumble_step(s, wcid, seq, now, send);
                 }
             }
         }
@@ -172,17 +253,25 @@ impl Host {
             .filter_map(|s| match s.phase {
                 Phase::Identifying { until } => Some(until),
                 Phase::PoweringOn { at } => Some(at),
-                Phase::Ready => None,
+                Phase::Ready => s.rumble.wake,
             })
             .min()
     }
 
-    /// Send the init of the clients that are due. Returns how many were
-    /// initialised.
+    /// Send the init of the clients that are due and the rumble updates.
+    /// Returns how many were initialised.
     pub fn tick(&mut self, now: Instant, send: &mut impl FnMut(u8, OutPacket)) -> usize {
         let mut count = 0;
         for (i, slot) in self.slots.iter_mut().enumerate() {
             let Some(s) = slot else { continue };
+            // Below MAX_WCID.
+            let wcid = (i + 1) as u8;
+            if s.phase == Phase::Ready {
+                if s.rumble.wake.is_some_and(|w| now >= w) {
+                    rumble_step(s, wcid, &mut self.seq, now, send);
+                }
+                continue;
+            }
             let due = match s.phase {
                 Phase::Identifying { until } => {
                     let late = now >= until;
@@ -201,12 +290,14 @@ impl Host {
             if !due {
                 continue;
             }
-            // Below MAX_WCID.
-            let wcid = (i + 1) as u8;
             send(wcid, OutPacket::power(CLIENT, self.seq.take(), power::ON));
             send(wcid, OutPacket::led_on(CLIENT, self.seq.take()));
             send(wcid, OutPacket::rumble_init(CLIENT, self.seq.take()));
             s.phase = Phase::Ready;
+            s.rumble.sent = (0, 0);
+            s.rumble.last = Some(now);
+            // Effects played before the controller was ready.
+            rumble_step(s, wcid, &mut self.seq, now, send);
             count += 1;
         }
         count

@@ -261,6 +261,10 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - `0` · `moteurs` (`BIT(0)` droit, `BIT(1)` gauche, `BIT(2)` gâchette D, `BIT(3)` gâchette G) · `LT` · `RT` · `gauche` · `droit` (0..100) · `durée` (×10 ms, `0xff` = max) · `délai` · `répétitions`.
 - uinput `strong_magnitude` → gauche, `weak_magnitude` → droit (× 100 / 0xffff).
 - **≥ 10 ms entre deux paquets** (bug firmware manette) → coalescer, envoyer le dernier état.
+- xone : `input_ff_create_memless` (noyau gère durée/gain), paquet fixe `0x0f … 0xff 0 0xeb`, seuls gauche/droit changent ; gâchettes jamais pilotées ; aucun stop à la déconnexion.
+- xow : uinput brut, durée/délai/répétitions transmis au firmware (`length/10`, 0 ou > 0xff → 0xff ; `repeat = count − 1`) ; gâchettes via `direction` (astuce, non reprise).
+- Xdongle (08) : comme xone côté paquet ; minutage/mélange côté hôte (`gip::rumble::Mixer`, sémantique ff-memless : `count` cycles délai puis durée, durée 0 = infini, magnitudes additionnées saturées, × gain).
+- uinput (constaté, noyau 7.0) : à l'effacement d'un effet, le noyau envoie d'abord un stop (`EV_FF id 0`) puis `UI_FF_ERASE`.
 
 ## 6. Différences de modèles
 - **Xbox One** (1537, 1697, 1708) : base. 1537 : association/dissociation/association pendant l'appairage.

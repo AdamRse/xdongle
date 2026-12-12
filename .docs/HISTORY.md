@@ -3,6 +3,13 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-12 (étape 08 codée)
+- Scripts d'essai 04/05 lancent `xdongled` à la main : arrêter le service installé avant (Busy).
+- `--pair` (repli signal) signale tous les `xdongled` service trouvés. Fichier de capture créé par root.
+- Socket : sans `/run` inscriptible (lancement à la main non root) → warn, signaux seulement. Fichier périmé (SIGKILL) remplacé si personne n'écoute.
+- Entrées en triple : `Gamepad::input` n'écrit que les changements (rien pour les répétitions).
+- Validation 07 (i5-7300HQ, 4 threads) : 8012 trames, latence moyenne 13,9 µs, 99,8 % < 50 µs ; max 1,47 ms (1 trame, sans doute l'ANNOUNCE : création uinput). CPU repos 0,07 % (22 réveils/s), usage 0,9 % (270 réveils/s). Aucune optimisation nécessaire.
+
 ## Archive STATE 2026-12-12 (étape 07 validée)
 - Fait : 0 allocation sur le chemin d'entrée (test) ; latence mesurée en continu (`stats`, SPECS « Performance »).
 - `evdev` `emit` : 0 allocation, 2 `write` ; fusion refusée (choix utilisateur).
