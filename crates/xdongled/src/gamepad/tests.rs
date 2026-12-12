@@ -72,6 +72,7 @@ fn axes_and_inverted_y() {
         right_x: 32767,
         right_y: 32767,
         buttons: 0,
+        extra: 0,
     })
     .unwrap();
     assert_eq!(

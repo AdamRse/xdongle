@@ -245,7 +245,7 @@ impl<B: Backend> Controllers<B> {
                     );
                 }
             }
-            Notice::Input(r) => {
+            Notice::Input { report: r, .. } => {
                 if r.buttons != input.buttons {
                     log::debug!("client {wcid}: buttons {}", Buttons(r.buttons));
                 }
@@ -259,6 +259,7 @@ impl<B: Backend> Controllers<B> {
                     changed = true;
                 }
             }
+            Notice::Firmware(_) => {}
             Notice::Other { header, data } => log::debug!(
                 "client {wcid}: GIP command {:#04x} options {:#04x} ({} bytes) ignored",
                 header.command,

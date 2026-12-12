@@ -281,6 +281,23 @@ pub mod button {
     ];
 }
 
+/// Bits of [`InputReport::extra`]: Share and paddles, named after the
+/// kernel codes they produce (xone `gip_gamepad_op_input`).
+pub mod extra {
+    /// Upper right paddle (Elite 2 P1).
+    pub const GRIP_R: u8 = 1 << 0;
+    /// Lower right paddle (Elite 2 P2).
+    pub const GRIP_R2: u8 = 1 << 1;
+    /// Upper left paddle (Elite 2 P3).
+    pub const GRIP_L: u8 = 1 << 2;
+    /// Lower left paddle (Elite 2 P4).
+    pub const GRIP_L2: u8 = 1 << 3;
+    /// All the paddles.
+    pub const PADDLES: u8 = GRIP_R | GRIP_R2 | GRIP_L | GRIP_L2;
+    /// Share button (Series controllers).
+    pub const SHARE: u8 = 1 << 4;
+}
+
 /// INPUT (`0x20`): state of the gamepad.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct InputReport {
@@ -298,6 +315,9 @@ pub struct InputReport {
     pub right_x: i16,
     /// Right stick Y as sent.
     pub right_y: i16,
+    /// Model-specific buttons ([`extra`] bits), filled by
+    /// [`Profile`](super::profile::Profile); 0 after [`InputReport::parse`].
+    pub extra: u8,
 }
 
 impl InputReport {
@@ -318,6 +338,7 @@ impl InputReport {
             left_y: s(8),
             right_x: s(10),
             right_y: s(12),
+            extra: 0,
         })
     }
 }

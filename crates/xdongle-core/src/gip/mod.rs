@@ -9,6 +9,7 @@
 //! - [`header`]: header codec, iteration over the packets of a frame;
 //! - [`packet`]: outgoing packets (fixed size, no allocation);
 //! - [`report`]: decoding of the packets sent by controllers;
+//! - [`profile`]: model-specific buttons (Share, Elite paddles);
 //! - [`receiver`]: per-client reception (chunks, acknowledgments);
 //! - [`host`]: host side of the handshake (identify, power, LED…);
 //! - [`rumble`]: force-feedback effects mixed into motor levels.
@@ -16,6 +17,7 @@
 pub mod header;
 pub mod host;
 pub mod packet;
+pub mod profile;
 pub mod receiver;
 pub mod report;
 pub mod rumble;
@@ -23,6 +25,7 @@ pub mod rumble;
 pub use header::{Header, HeaderError, Packets};
 pub use host::{Host, HostEvent, Phase};
 pub use packet::{OutPacket, Sequence};
+pub use profile::{Paddles, Profile};
 pub use receiver::{Notice, ReceiveError, Receiver};
 pub use report::{Announce, Battery, Identify, InputReport, Status};
 pub use rumble::{Effect, FfEvent, Mixer};

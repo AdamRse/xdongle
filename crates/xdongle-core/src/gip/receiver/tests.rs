@@ -38,7 +38,8 @@ fn run(r: &mut Receiver, frame: &[u8]) -> (Result<usize, ReceiveError>, Vec<Got>
             Notice::Identify(d) => Got::Identify(d.len()),
             Notice::Status(s) => Got::Status(s.connected),
             Notice::Guide(g) => Got::Guide(g),
-            Notice::Input(i) => Got::Input(i.buttons),
+            Notice::Input { report, .. } => Got::Input(report.buttons),
+            Notice::Firmware(_) => Got::Other(cmd::FIRMWARE),
             Notice::Other { header, .. } => Got::Other(header.command),
         });
     });
