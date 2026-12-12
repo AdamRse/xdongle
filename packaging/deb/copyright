@@ -1,0 +1,12 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: xdongle
+Source: https://github.com/AdamRse/xdongle
+
+Files: *
+Copyright: AdamRse and Xdongle contributors
+License: GPL-2.0-or-later
+ On Debian systems, the full text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.
+Comment: Parts are inspired by xone (https://github.com/dlundqvist/xone)
+ and xow (https://github.com/medusalix/xow), both GPL-2.0-or-later.
+ The Microsoft firmware is not part of this package.

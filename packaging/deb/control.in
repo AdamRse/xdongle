@@ -1,0 +1,18 @@
+Package: xdongle
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: AdamRse <AdamRse@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: libc6 (>= @GLIBC@), curl, cabextract, kmod, udev, systemd
+Section: utils
+Priority: optional
+Homepage: https://github.com/AdamRse/xdongle
+Description: userspace driver for the Xbox One wireless dongle
+ Drives the Microsoft Xbox wireless adapter (045e:02e6, 02fe, 02f9, 091e)
+ from userspace and exposes the paired controllers (Xbox One, Series X|S,
+ Elite) as virtual gamepads with rumble. A sandboxed service starts when
+ the dongle is plugged in.
+ .
+ The Microsoft firmware of the dongle is not included: it is downloaded
+ from Windows Update when the package is installed. Installing the package
+ means accepting the Microsoft terms of use for this firmware.

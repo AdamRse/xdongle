@@ -18,7 +18,7 @@ readonly PIDS=(02e6 02fe)
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") <install|remove|status> [options]
+Usage: $(basename "$0") <install|release|remove|status> [options]
 
 Stop the kernel Wi-Fi driver $DRIVER from taking the Xbox wireless dongle
 (045e:${PIDS[0]}, 045e:${PIDS[1]} only). Use it only if \`sudo xdongled\` fails
@@ -26,6 +26,8 @@ because $DRIVER takes the dongle back.
 
 Commands:
   install    write the modprobe rule and release the dongle from $DRIVER now
+  release    only release the dongle from $DRIVER now (rule shipped
+             elsewhere, e.g. by the Debian package)
   remove     delete the rule (the dongle becomes a Wi-Fi adapter again
              after being replugged)
   status     show the current state
@@ -70,7 +72,7 @@ unload=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        install | remove | status)
+        install | release | remove | status)
             [ -z "$cmd" ] || die "only one command allowed"
             cmd="$1"
             ;;
@@ -173,8 +175,13 @@ do_install() {
     [ -d "$dir" ] || for_path "$(dirname "$dir")" install -d -m 0755 "$dir"
     for_path "$dir" install -m 0644 "$tmp" "$conf"
     echo "Rule written: $conf"
+    [ "$unload" -eq 0 ] || do_release
+    echo
+    echo "If the dongle is plugged in and xdongled cannot drive it, unplug and replug it."
+}
 
-    if [ "$unload" -eq 1 ] && module_loaded; then
+do_release() {
+    if module_loaded; then
         scan_bound
         if [ "${#other_ifaces[@]}" -eq 0 ]; then
             # Only Xbox dongles use the driver: unloading it is harmless.
@@ -190,8 +197,6 @@ do_install() {
             echo "the rule takes full effect after a reboot."
         fi
     fi
-    echo
-    echo "If the dongle is plugged in and xdongled cannot drive it, unplug and replug it."
 }
 
 do_remove() {
@@ -206,6 +211,7 @@ do_remove() {
 
 case "$cmd" in
     install) do_install ;;
+    release) do_release ;;
     remove) do_remove ;;
     status) do_status ;;
 esac
