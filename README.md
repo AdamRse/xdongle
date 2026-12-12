@@ -197,7 +197,7 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 ### 7. Reprendre là où on en est
 L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
 
-**État au 2026-12-12 : étape 11 faite** (paquet `.deb`, publication par tag GitHub ; test d'installation sur matériel en attente : `./scripts/deb-test.sh`). Étapes 09 (Series X|S / Elite) et 10 (autres dongles) codées, non testées faute de matériel. Prochaine : étape 12 (optionnelle : chiffrement radio).
+**État au 2026-12-12 : étape 11 faite et validée** (paquet `.deb` testé sur matériel ; publication par tag GitHub pas encore essayée). Étapes 09 (Series X|S / Elite) et 10 (autres dongles) codées, non testées faute de matériel. Prochaine : étape 12 (optionnelle : chiffrement radio).
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
 - `./scripts/deb-test.sh` (≈ 5 min) : construit et installe le paquet `.deb` (remplace l'installation par script), vérifie firmware/service/manette, puis `apt remove` et `apt purge`, et te laisse choisir l'état final (paquet, script ou rien).
