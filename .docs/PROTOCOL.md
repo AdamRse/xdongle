@@ -264,6 +264,7 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - xone : `input_ff_create_memless` (noyau gère durée/gain), paquet fixe `0x0f … 0xff 0 0xeb`, seuls gauche/droit changent ; gâchettes jamais pilotées ; aucun stop à la déconnexion.
 - xow : uinput brut, durée/délai/répétitions transmis au firmware (`length/10`, 0 ou > 0xff → 0xff ; `repeat = count − 1`) ; gâchettes via `direction` (astuce, non reprise).
 - Xdongle (08) : comme xone côté paquet ; minutage/mélange côté hôte (`gip::rumble::Mixer`, sémantique ff-memless : `count` cycles délai puis durée, durée 0 = infini, magnitudes additionnées saturées, × gain).
+- Constaté (08, Xbox One S) : paquet `0x0f … 0xff 0 0xeb` accepté, niveaux 37/0 et 0/56 ressentis, stop `0/0` immédiat ; aucune entrée perdue.
 - uinput (constaté, noyau 7.0) : à l'effacement d'un effet, le noyau envoie d'abord un stop (`EV_FF id 0`) puis `UI_FF_ERASE`.
 
 ## 6. Différences de modèles

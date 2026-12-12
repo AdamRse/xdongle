@@ -1,10 +1,10 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-12. 07 validée (ROADMAP). **08 (vibrations) codée, validation matérielle en attente** : `scripts/rumble-test.sh` → `outputs/summary.txt` (+ `rumble-journal.log`, `rumble-fftest.log`).
+Dernière mise à jour : 2026-12-12. 07 et 08 (vibrations) **validées** (ROADMAP). Prochaine : 09 (Series X|S, Elite).
 Archives : `HISTORY.md` (`grep -n` uniquement).
 
 ## Ouvert
-- 08 : valider sur matériel (fftest fort/léger, arrêt seul après 5 s, entrées intactes, jeu facultatif). Si OK : ROADMAP 08 ✅, supprimer ou garder le script.
+- 08 : test en jeu non fait (seulement `fftest`) ; si plainte : `scripts/rumble-test.sh`.
 - (06) warn « did not answer every command… mt76x2u » trompeur après reset à chaud ; cause 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
