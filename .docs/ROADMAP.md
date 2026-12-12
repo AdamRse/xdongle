@@ -78,11 +78,11 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - CPU au repos / en utilisation + réveils : `scripts/perf-test.sh`. ✅ 2026-12-12 : latence moyenne 13,9 µs (99,8 % < 50 µs), CPU repos 0,07 %, usage 0,9 %.
 - Optimisations : écriture uinput fusionnée (1 syscall au lieu de 2) **refusée** (choix utilisateur) ; aucune autre nécessaire.
 
-## 08 — Vibrations 🔄 (code fait, validation matérielle en attente)
+## 08 — Vibrations ✅
 - `FF_RUMBLE` + `FF_GAIN` uinput → GIP RUMBLE (moteurs principaux ; gâchettes non pilotées, choix utilisateur), coalescence ≥ 10 ms (PROTOCOL §5). ✅
 - Minutage/mélange côté hôte (sémantique ff-memless). ✅
 - `--no-rumble`. ✅
-- Validation : `scripts/rumble-test.sh` (`fftest`, en jeu facultatif). 🔲
+- Validation : `scripts/rumble-test.sh` (`fftest`). ✅ 2026-12-12 : fort/léger ressentis, arrêt seul à 5,000 s, entrées intactes, 4 paquets, 0 warn. Test en jeu non fait.
 
 ## 09 — Manettes Series X|S et Elite 🔲
 - Détection modèle (PID ANNOUNCE + interfaces IDENTIFY).
