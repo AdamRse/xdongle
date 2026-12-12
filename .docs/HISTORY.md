@@ -8,6 +8,8 @@ Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 - Veille (06) : `SuspendWatch` (BOOTTIME − MONOTONIC, toutes les 2 s) → `End::Resumed` ; `End::Unplugged` → `wait_dongle` 10 s (vide la file : messages des anciens lecteurs) → ré-init complète ; sinon fin.
 - GIP (04) : réception dans les lecteurs (`Controllers` sous Mutex) ; handshake xone + repli xow 2 s.
 - PAIR_REQ d'une manette neuve non testé.
+- Hérités nusb/evdev (copie bulk_in, allocations init, panique `process_ff_upload`) : HISTORY étape 10.
+- Mode appairage reste actif après une reconnexion (jusqu'au timeout 60 s) : à revoir si gênant.
 - `xdongle-core::model` : `DongleModel::firmware_build` (build attendu) ; `FirmwareHeader::is_published_for` → warn service/`--probe` si autre build (pas de refus). Chip id loggé en info.
 - `xdongle-core::gip::rumble` (`Mixer`, `FfEvent`) ; `Host` : `HostEvent::Ff`, coalescence 10 ms.
 - evdev 0.13 : pas de `Drop` explicite, la fermeture du fd détruit le périphérique ; `emit` ajoute SYN_REPORT (2 `write`) ; `build()` panique si nom ≥ 80 o ; `BTN_X`/`BTN_Y` = `BTN_NORTH`/`BTN_WEST`.
