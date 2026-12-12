@@ -198,6 +198,7 @@ fn run_dongle(
     let dongle = pick_dongle()?;
     let data = read_firmware(&dongle, firmware_override)?;
     let fw = Firmware::parse(&data)?;
+    log_firmware(&dongle, fw.header());
 
     let mut current = dongle;
     let mut attempt = 1;
@@ -511,6 +512,23 @@ fn pick_dongle() -> anyhow::Result<DongleInfo> {
         log::warn!("this dongle model has not been tested yet");
     }
     Ok(d)
+}
+
+fn log_firmware(d: &DongleInfo, h: &firmware::FirmwareHeader) {
+    log::info!(
+        "firmware build {}, ILM {} bytes, DLM {} bytes",
+        h.build_time_str(),
+        h.ilm_len,
+        h.dlm_len
+    );
+    if !h.is_published_for(d.model) {
+        log::warn!(
+            "this is not the firmware published for dongle {:04x} (expected build {}): \
+             run ./scripts/fetch-firmware.sh if the dongle misbehaves",
+            d.model.product_id,
+            d.model.firmware_build
+        );
+    }
 }
 
 fn read_firmware(d: &DongleInfo, override_path: Option<&Path>) -> anyhow::Result<Vec<u8>> {

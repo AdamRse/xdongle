@@ -38,6 +38,28 @@ fn real_02e6_sizes_are_consistent() {
 }
 
 #[test]
+fn published_firmware_matches_its_model_only() {
+    let data = synthetic(4, 4);
+    let h = *Firmware::parse(&data).unwrap().header();
+    let m02e6 = find_model(0x045e, 0x02e6).unwrap();
+    assert!(h.is_published_for(m02e6));
+    for pid in [0x02fe, 0x02f9, 0x091e] {
+        assert!(!h.is_published_for(find_model(0x045e, pid).unwrap()));
+    }
+}
+
+#[test]
+fn published_builds_are_distinct() {
+    use crate::model::MODELS;
+    for (i, a) in MODELS.iter().enumerate() {
+        assert_eq!(a.firmware_build.len(), 16);
+        for b in &MODELS[i + 1..] {
+            assert_ne!(a.firmware_build, b.firmware_build);
+        }
+    }
+}
+
+#[test]
 fn rejects_short_file() {
     assert!(matches!(
         Firmware::parse(&[0; 31]),

@@ -16,6 +16,9 @@ pub struct DongleModel {
     pub name: &'static str,
     /// Name of the firmware file inside the Microsoft cab archive.
     pub cab_firmware: &'static str,
+    /// Build time stored in the header of the firmware published for this
+    /// model (checked offline on the Windows Update files, step 10).
+    pub firmware_build: &'static str,
     /// Whether the model has been validated on real hardware.
     pub tested: bool,
 }
@@ -34,24 +37,28 @@ pub const MODELS: [DongleModel; 4] = [
         product_id: 0x02e6,
         name: "Xbox Wireless Adapter for Windows (2015)",
         cab_firmware: "FW_ACC_00U.bin",
+        firmware_build: "201509162123____",
         tested: true,
     },
     DongleModel {
         product_id: 0x02fe,
         name: "Xbox Wireless Adapter for Windows (2017, slim)",
         cab_firmware: "FW_ACC_00U.bin",
+        firmware_build: "201703281033____",
         tested: false,
     },
     DongleModel {
         product_id: 0x02f9,
         name: "Xbox Wireless Adapter (built-in)",
         cab_firmware: "FW_ACC_CL.bin",
+        firmware_build: "201703171751____",
         tested: false,
     },
     DongleModel {
         product_id: 0x091e,
         name: "Xbox Wireless Adapter (Surface Book 2)",
         cab_firmware: "FW_ACC_BR.bin",
+        firmware_build: "201604261926____",
         tested: false,
     },
 ];
