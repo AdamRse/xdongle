@@ -70,6 +70,7 @@ fn main() -> ExitCode {
             args.firmware.as_deref(),
             args.capture.as_deref(),
             !args.no_pair_scan,
+            !args.no_rumble,
         ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

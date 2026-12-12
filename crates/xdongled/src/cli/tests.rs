@@ -27,6 +27,8 @@ fn parses_pair_and_capture() {
     assert_eq!(a.capture, Some(PathBuf::from("/tmp/c.txt")));
     assert!(!a.no_pair_scan);
     assert!(parse(["--no-pair-scan"]).unwrap().no_pair_scan);
+    assert!(!a.no_rumble);
+    assert!(parse(["--no-rumble"]).unwrap().no_rumble);
     assert!(parse(["--capture"]).is_err());
 }
 

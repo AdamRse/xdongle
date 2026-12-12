@@ -96,6 +96,7 @@ pub fn run(
     firmware_override: Option<&Path>,
     capture_path: Option<&Path>,
     channel_scan: bool,
+    rumble: bool,
 ) -> anyhow::Result<()> {
     let (tx, rx) = mpsc::sync_channel::<Msg>(EVENT_QUEUE);
 
@@ -143,6 +144,7 @@ pub fn run(
         match run_dongle(
             firmware_override,
             channel_scan,
+            rumble,
             &tx,
             &rx,
             capture.as_ref(),
@@ -187,6 +189,7 @@ pub fn run(
 fn run_dongle(
     firmware_override: Option<&Path>,
     channel_scan: bool,
+    rumble: bool,
     tx: &mpsc::SyncSender<Msg>,
     rx: &Receiver<Msg>,
     capture: Option<&Arc<Capture>>,
@@ -233,7 +236,7 @@ fn run_dongle(
     }
     // Gamepads live with the readers; the loop removes those of departed
     // clients. All are removed when the readers stop.
-    let pads = Arc::new(Mutex::new(Controllers::new(Uinput { rumble: true })));
+    let pads = Arc::new(Mutex::new(Controllers::new(Uinput { rumble })));
     let readers = Readers::start(
         dongle.mt76().transport(),
         &dongle.rx_handler(),
@@ -243,7 +246,12 @@ fn run_dongle(
         latency,
     )
     .context("cannot start the USB readers")?;
-    let ff = FfThread::start(&pads, tx).context("cannot start the rumble thread")?;
+    let ff = if rumble {
+        Some(FfThread::start(&pads, tx).context("cannot start the rumble thread")?)
+    } else {
+        log::info!("rumble disabled");
+        None
+    };
 
     if let Some(c) = capture {
         let mt = dongle.mt76();
@@ -309,7 +317,9 @@ fn run_dongle(
         End::Unplugged | End::Resumed => {}
     }
     readers.stop();
-    ff.stop();
+    if let Some(ff) = ff {
+        ff.stop();
+    }
     Ok(end)
 }
 

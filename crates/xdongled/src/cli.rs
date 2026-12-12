@@ -28,6 +28,8 @@ pub struct Args {
     pub capture: Option<PathBuf>,
     /// Stay on one channel while pairing (no channel rotation).
     pub no_pair_scan: bool,
+    /// Offer no rumble to the games.
+    pub no_rumble: bool,
     /// Verbosity (`-v` = debug, `-vv` = trace).
     pub verbose: u8,
 }
@@ -55,6 +57,7 @@ Options:
   --capture <file>     record what controllers send into <file> (text)
   --no-pair-scan       stay on one radio channel while pairing (by default
                        the channel changes every 2 s until a controller answers)
+  --no-rumble          disable vibrations: the virtual gamepads offer none
   -v, --verbose        more logs (repeat for trace); RUST_LOG also works
   -h, --help           show this help
   -V, --version        show the version
@@ -74,6 +77,7 @@ where
         firmware: None,
         capture: None,
         no_pair_scan: false,
+        no_rumble: false,
         verbose: 0,
     };
     while let Some(arg) = parser.next()? {
@@ -82,6 +86,7 @@ where
             Long("pair") => out.command = Command::Pair,
             Long("capture") => out.capture = Some(parser.value()?.into()),
             Long("no-pair-scan") => out.no_pair_scan = true,
+            Long("no-rumble") => out.no_rumble = true,
             Long("firmware") => out.firmware = Some(parser.value()?.into()),
             Short('v') | Long("verbose") => out.verbose = out.verbose.saturating_add(1),
             Short('h') | Long("help") => return Ok(with_command(out, Command::Help)),
