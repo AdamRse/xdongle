@@ -154,3 +154,93 @@ fn rest_values_match_the_initial_report() {
         (min..=max).contains(v)
     }));
 }
+
+/// Real uinput round trip, as a game would do it: needs write access to
+/// `/dev/uinput` and the created event node (`cargo test -- --ignored`).
+#[test]
+#[ignore = "needs /dev/uinput"]
+fn real_uinput_rumble_round_trip() {
+    use evdev::{FFEffectData, FFReplay, FFTrigger};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let announce = xdongle_core::gip::Announce::parse(&{
+        let mut d = vec![0x7e, 0xed, 1, 2, 3, 4, 0, 0, 0x5e, 0x04, 0xea, 0x02];
+        d.extend_from_slice(&[0; 16]);
+        d
+    })
+    .unwrap();
+    let mut pad = Uinput { rumble: true }.create(&announce).unwrap();
+    let node = pad
+        .dev
+        .enumerate_dev_nodes_blocking()
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap();
+
+    // The game: upload, play, stop, erase (each upload/erase blocks until
+    // the device answers).
+    let (tx, rx) = mpsc::channel();
+    let game = std::thread::spawn(move || {
+        // udev grants access (uaccess ACL) shortly after creation.
+        let start = Instant::now();
+        let mut dev = loop {
+            match evdev::Device::open(&node) {
+                Ok(d) => break d,
+                Err(e) if start.elapsed() > Duration::from_secs(2) => {
+                    unreachable!("cannot open {}: {e}", node.display())
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        let mut effect = dev
+            .upload_ff_effect(FFEffectData {
+                direction: 0,
+                trigger: FFTrigger::default(),
+                replay: FFReplay {
+                    length: 500,
+                    delay: 20,
+                },
+                kind: FFEffectKind::Rumble {
+                    strong_magnitude: 0xffff,
+                    weak_magnitude: 0x8000,
+                },
+            })
+            .unwrap();
+        effect.play(2).unwrap();
+        effect.stop().unwrap();
+        tx.send(effect.id()).unwrap();
+        drop(effect);
+    });
+
+    let mut got = Vec::new();
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until && !matches!(got.last(), Some(FfEvent::Erase { .. })) {
+        pad.ff_read(&mut |ev| got.push(ev)).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    game.join().unwrap();
+    let id = u8::try_from(rx.recv().unwrap()).unwrap();
+    let effect = Effect {
+        strong: 0xffff,
+        weak: 0x8000,
+        length_ms: 500,
+        delay_ms: 20,
+    };
+    let got: Vec<_> = got
+        .into_iter()
+        .filter(|e| !matches!(e, FfEvent::Gain(_)))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            FfEvent::Upload { id, effect },
+            FfEvent::Play { id, count: 2 },
+            FfEvent::Play { id, count: 0 },
+            // The kernel stops an effect before erasing it.
+            FfEvent::Play { id, count: 0 },
+            FfEvent::Erase { id },
+        ]
+    );
+}

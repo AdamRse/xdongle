@@ -219,3 +219,48 @@ fn reception_goes_on_without_uinput() {
     assert!(c.pad(1).is_none());
     run(&mut c, 1, 1, &input_frame(2, button::A));
 }
+
+#[test]
+fn rumble_requests_carry_the_association_and_gamepad_changes_wake_the_ff_thread() {
+    use crate::ff::Waker;
+    use xdongle_core::gip::rumble::FfEvent;
+
+    let mut c = Controllers::new(FakeBackend::default());
+    let waker = Waker::new().unwrap();
+    c.set_waker(waker.clone());
+    run(&mut c, 2, 9, &announce_frame(1));
+    assert!(waker.clear(), "gamepad created");
+    assert!(!waker.clear());
+
+    c.pad_mut(2).unwrap().ff = vec![FfEvent::Gain(0x1234), FfEvent::Play { id: 0, count: 1 }];
+    let mut got = Vec::new();
+    c.ff_read(2, &mut |a, ev| got.push((a, ev)));
+    assert_eq!(
+        got,
+        [
+            (9, FfEvent::Gain(0x1234)),
+            (9, FfEvent::Play { id: 0, count: 1 })
+        ]
+    );
+    // Unknown clients: nothing.
+    c.ff_read(5, &mut |_, _| unreachable!());
+    c.ff_read(0, &mut |_, _| unreachable!());
+    assert!(!waker.clear());
+
+    // A failing device is removed.
+    c.pad_mut(2).unwrap().ff_fail = true;
+    c.ff_read(2, &mut |_, _| {});
+    assert!(c.pad(2).is_none());
+    assert!(waker.clear(), "gamepad removed");
+
+    // Removal by retain wakes too.
+    run(&mut c, 3, 4, &announce_frame(1));
+    assert!(waker.clear());
+    c.retain(|_| 0);
+    assert!(c.pad(3).is_none());
+    assert!(waker.clear());
+    // Fake pads have nothing to watch.
+    let mut fds = Vec::new();
+    c.ff_fds(&mut fds);
+    assert!(fds.is_empty());
+}

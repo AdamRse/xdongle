@@ -6,6 +6,7 @@ mod capture;
 mod cli;
 mod control;
 mod controllers;
+mod ff;
 mod gamepad;
 mod pair;
 mod probe;
