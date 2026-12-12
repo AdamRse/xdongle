@@ -33,9 +33,7 @@ Archives : `HISTORY.md` (`grep -n` uniquement).
 - File d'événements 64 : ACK perdus si pleine (warn). Les entrées n'y passent pas.
 - `fetch-firmware.sh` saute un fichier déjà présent au bon SHA-256 (postinst idempotent). cabextract : « possible N extra bytes at end of file » sur 02fe/02f9/091e = sans gravité (SHA-256 OK).
 - Arrêt du service (`apt remove`, `systemctl stop`) : LED du dongle éteinte = normal (dongle éteint proprement).
-- Hérités nusb/evdev (copie bulk_in, allocations init, panique `process_ff_upload`) : HISTORY étape 10.
 - FF : un dup de fd garde le périphérique uinput vivant → `Waker` réveille `xdongle-ff` à chaque suppression (sinon manette fantôme). `with_ff_effects_max` obligatoire (0 = uploads refusés). L'effacement d'un effet est précédé d'un stop par le noyau.
-- Mode appairage reste actif après une reconnexion (jusqu'au timeout 60 s) : à revoir si gênant.
 - Agent : `export PATH=$HOME/.cargo/bin:$PATH`. Commandes de l'utilisateur horodatées : `journalctl --since … _COMM=sudo`.
 - Clippy 1.100 : `chunks_exact(N)` constant → `as_chunks::<N>()` ; `panic!` interdit même en test (`unreachable!` toléré) ; méthode `next` hors `Iterator` refusée.
 - Cargo 1.100 : n'ajouter une dépendance qu'au lot qui l'utilise.
