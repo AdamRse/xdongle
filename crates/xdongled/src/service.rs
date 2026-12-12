@@ -524,7 +524,7 @@ fn log_firmware(d: &DongleInfo, h: &firmware::FirmwareHeader) {
     if !h.is_published_for(d.model) {
         log::warn!(
             "this is not the firmware published for dongle {:04x} (expected build {}): \
-             run ./scripts/fetch-firmware.sh if the dongle misbehaves",
+             run xdongle-fetch-firmware --all (or ./scripts/fetch-firmware.sh) if the dongle misbehaves",
             d.model.product_id,
             d.model.firmware_build
         );
@@ -535,7 +535,7 @@ fn read_firmware(d: &DongleInfo, override_path: Option<&Path>) -> anyhow::Result
     let candidates = firmware::search_paths(d.model, override_path);
     let path = firmware::find_existing(&candidates).ok_or_else(|| {
         Unavailable(format!(
-            "no firmware found for dongle {:04x}: run ./scripts/fetch-firmware.sh \
+            "no firmware found for dongle {:04x}: run xdongle-fetch-firmware --all (or ./scripts/fetch-firmware.sh) \
              or pass --firmware <file>",
             d.model.product_id
         ))
@@ -592,7 +592,7 @@ fn explain(e: Mt76Error) -> anyhow::Error {
     let hint = match &e {
         Mt76Error::Usb(UsbError::PermissionDenied) => {
             "run as root (`sudo xdongled`), or let the installed service do it \
-             (scripts/install.sh)"
+             (xdongle package or scripts/install.sh)"
                 .to_owned()
         }
         Mt76Error::Usb(UsbError::Busy) => {

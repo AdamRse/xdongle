@@ -45,7 +45,9 @@ pub enum FirmwareError {
         source: std::io::Error,
     },
     /// No firmware file found in any search location.
-    #[error("no firmware found for dongle {pid:04x} (run scripts/fetch-firmware.sh)")]
+    #[error(
+        "no firmware found for dongle {pid:04x} (run xdongle-fetch-firmware or scripts/fetch-firmware.sh)"
+    )]
     NotFound {
         /// Product id of the dongle.
         pid: u16,
