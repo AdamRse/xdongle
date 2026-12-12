@@ -77,7 +77,16 @@ Tout est little-endian sauf mention. `BIT(n)`, `GENMASK(h,l)` : notation noyau.
 ### Format
 - En-tête 32 o : `ilm_len u32` · `dlm_len u32` · `build_ver u16` · `fw_ver u16` · `pad[4]` · `build_time[16]` (ASCII).
 - Taille fichier = 32 + ILM + DLM (sinon refuser).
-- `02e6` : ILM 60 856, DLM 9 120, total 70 008, build `201509162123____`.
+- Relevé étape 10 (fichiers Windows Update, SHA-256 OK, en-tête cohérent, `build_ver 1`, `fw_ver 0`) :
+
+| PID | ILM | DLM | Total | Build |
+|---|---|---|---|---|
+| `02e6` | 60 856 | 9 120 | 70 008 | `201509162123____` |
+| `02fe` | 61 456 | 9 132 | 70 620 | `201703281033____` |
+| `02f9` | 64 316 | 9 172 | 73 520 | `201703171751____` |
+| `091e` | 65 464 | 9 212 | 74 708 | `201604261926____` |
+
+- Build attendu par modèle : `DongleModel::firmware_build` ; autre build → warn (service + `--probe`), pas de refus.
 
 ### Chargement (xone `xone_mt76_load_firmware`)
 1. Lire `FCE_DMA_ADDR` (`0x0230`, CFG). ≠ 0 → firmware déjà présent → **reset** (voir piège ci-dessous).
@@ -277,7 +286,9 @@ Arrêt : LED off (LED_MODE_OP `[2]`), POWER_SAVING_OP `[RADIO_OFF]`.
 - **Series X|S** (1914, PID `0b12`/`0b13`…) : bouton Partage (GUID Partage via IDENTIFY). xow : « non testé ». Peut exiger une manette à jour.
 - **Elite** (`02e3`) / **Elite 2** (`0b00`) : palettes, position selon version firmware (§5).
 - Authentification/chiffrement : optionnels côté manette (« certains appareils sautent l'authentification » — xone) → reporté.
-- Dongles : init identique ; seuls PID et firmware changent (§2).
+- Dongles : init identique ; seuls PID et firmware changent (§2). Vérifié étape 10 : xone (`transport/dongle.c` `xone_dongle_fw_load`) n'utilise le PID que pour le nom du firmware (`xone_dongle_<pid>.bin`, option `fw_override`) ; ASIC/chip id seulement journalisés. xow : 02e6/02fe/091e (pas 02f9), un seul firmware (cab 02fe) pour tous.
+- `mt76x2u` ne déclare que 02e6/02fe (`modinfo`, noyau 7.0) → garde inutile pour 02f9/091e.
+- 02e6 (constaté) : chip id efuse `7612`, USB 2.01, `bcdDevice 1.00`.
 
 ## 7. Sources
 - xow (userspace C++, archivé, GPL-2.0-or-later) : `https://github.com/medusalix/xow` (commit `d335d60`, 2022-04-24). Fichiers : `dongle/usb.cpp`, `dongle/mt76.{h,cpp}`, `dongle/dongle.cpp`, `controller/gip.{h,cpp}`, `controller/controller.cpp`, `install/modprobe.conf`.

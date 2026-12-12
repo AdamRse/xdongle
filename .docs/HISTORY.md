@@ -3,6 +3,12 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## Archive STATE 2026-12-12 (étape 10)
+- Arrêt : POWER off aux manettes, 100 ms, `Dongle::shutdown`.
+- LED dongle : clignote = appairage, fixe = manette, sinon éteinte.
+- (06) warn « did not answer every command… mt76x2u » trompeur après reset à chaud ; cause 1ʳᵉ init KO non établie (PROTOCOL §2 « Reset »).
+- Hérités : `bulk_in` nusb copie le buffer ; control transfers nusb allouent (init) ; `evdev::process_ff_upload` panique si mauvais code (filtré par `UInputCode`) ; `/dev/bus/usb` root (service root, pas de règle de droits).
+
 ## Archive STATE 2026-12-12 (étape 09)
   - `header` (varint, en-tête pair, itérateur `Packets`), `packet` (`OutPacket` taille fixe `Copy`, `Sequence`), `report` (Announce, Status/Battery, Identify, InputReport, Guide, `Buttons`), `receiver` (chunks, ACK → `Notice`), `host` (`Host` : handshake, minuteries, power off).
 - `xdongled` : `ff` (thread `xdongle-ff`, `Waker`), `cli`, `stats` (latence), `alloc_count` (tests), `service` (boucle d'événements + `Host`, boucle de ré-init, `Unavailable` → code 69), `control` (socket `/run/xdongle/control`), `resume` (`SuspendWatch`), `readers` (threads EP → `controllers`), `controllers` (réception GIP par client, logs, manettes virtuelles), `gamepad` (uinput : `Backend`/`Pad`, `Uinput`, `Gamepad`, `testing::FakeBackend`), `pair`, `capture`, `probe`.

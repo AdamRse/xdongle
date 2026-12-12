@@ -14,7 +14,7 @@
 - **Modèle prioritaire : `045e:02e6`** (« Xbox Wireless Adapter for Windows », 2015, gros modèle).
   - Machine de l'utilisateur : bus 1 port 6, USB 2.0 High Speed, `bcdDevice 1.00`, produit `XBOX ACC`, série `112058`.
   - Adresse MAC efuse : `62:45:b4:f2:8d:fc` (préfixe `62:45` valide, pas la MAC contrefaite connue).
-- Autres modèles (étape 10, non testés) :
+- Autres modèles (étape 10 : firmwares vérifiés hors ligne, init identique, non testés sur matériel ; rapport : `scripts/dongle-report.sh`) :
 
 | PID | Modèle | Firmware (cab) |
 |---|---|---|
