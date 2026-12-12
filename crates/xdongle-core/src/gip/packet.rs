@@ -127,6 +127,13 @@ impl OutPacket {
         Self::rumble(client, sequence, 0, 0)
     }
 
+    /// "Extra data" `[07 00]`, acknowledged, not internal (xone
+    /// `gip_init_extra_data`): Elite 2 firmware 5.11 and later then send
+    /// their paddles in FIRMWARE packets.
+    pub fn extra_data(client: u8, sequence: u8) -> Self {
+        Self::build(cmd::EXTRA_DATA, client | opt::ACK, sequence, &[0x07, 0x00])
+    }
+
     /// Main motors at `left` / `right` (0..=100), trigger motors stopped,
     /// until the next rumble packet: duration 0xff, repeat 0xeb, as xone
     /// (`gip_gamepad_init_rumble`); effect timing is done by the host.

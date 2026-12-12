@@ -84,10 +84,11 @@ Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 - `--no-rumble`. ✅
 - Validation : `scripts/rumble-test.sh` (`fftest`). ✅ 2026-12-12 : fort/léger ressentis, arrêt seul à 5,000 s, entrées intactes, 4 paquets, 0 warn. Test en jeu non fait.
 
-## 09 — Manettes Series X|S et Elite 🔲
-- Détection modèle (PID ANNOUNCE + interfaces IDENTIFY).
-- Bouton Partage (`KEY_RECORD`), palettes Elite / Elite 2 selon firmware, paquet `0x4d`.
-- Validation sur manette réelle si disponible.
+## 09 — Manettes Series X|S et Elite ✅ (non testé sur Series/Elite)
+- Détection modèle (PID ANNOUNCE + interfaces IDENTIFY) : `gip::profile`. ✅
+- Bouton Partage (`KEY_RECORD`), palettes Elite / Elite 2 selon firmware (`BTN_GRIP*`), paquet `0x4d`, paquet FIRMWARE `0x0c`. ✅
+- Manette virtuelle créée après IDENTIFY (repli : 1ʳᵉ entrée). ✅
+- Validation : pas de manette Series/Elite (trames simulées seulement). Non-régression One S `scripts/model-test.sh` ✅ 2026-12-12 : IDENTIFY à ~65 ms, création, boutons, extinction/rallumage OK, 0 Partage/palette, 0 warn.
 
 ## 10 — Autres modèles de dongle 🔲
 - `02fe`, `02f9`, `091e` : firmware déjà dans la table (étape 01) ; vérifier init, tests par retours utilisateurs.

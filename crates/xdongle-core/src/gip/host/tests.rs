@@ -256,3 +256,31 @@ fn effects_survive_a_new_announce_of_the_same_controller() {
         Some(t + POWER_ON_DELAY + RUMBLE_INTERVAL)
     );
 }
+
+#[test]
+fn extra_data_for_elite_2_firmware_5_11() {
+    let mut a = announce();
+    a.product_id = crate::gip::profile::PID_ELITE_2;
+    a.firmware = [5, 11, 0, 0];
+    let mut h = Host::new();
+    let t0 = Instant::now();
+    h.handle(1, 1, HostEvent::Announce(a), t0, &mut |_, _| {});
+    h.handle(1, 1, HostEvent::Identified, t0, &mut |_, _| {});
+    let s = sent(|send| assert_eq!(h.tick(t0 + POWER_ON_DELAY, &mut |w, p| send(w, p)), 1));
+    let cmds: Vec<u8> = s.iter().map(|p| p.1).collect();
+    assert_eq!(cmds, [cmd::POWER, cmd::EXTRA_DATA, cmd::LED, cmd::RUMBLE]);
+    assert_eq!(s[1].2, [0x07, 0x00]);
+
+    // Older firmware: not sent.
+    a.firmware = [5, 10, 0, 0];
+    h.handle(2, 2, HostEvent::Announce(a), t0, &mut |_, _| {});
+    h.handle(2, 2, HostEvent::Identified, t0, &mut |_, _| {});
+    let s = sent(|send| assert_eq!(h.tick(t0 + POWER_ON_DELAY, &mut |w, p| send(w, p)), 1));
+    assert_eq!(s.len(), 3);
+}
+
+#[test]
+fn extra_data_packet_bytes() {
+    let p = OutPacket::extra_data(0, 9);
+    assert_eq!(p.as_bytes(), [0x4d, 0x10, 9, 2, 0x07, 0x00]);
+}

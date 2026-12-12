@@ -4,8 +4,10 @@
 //! what needs an answer or a timer to the event loop as [`HostEvent`]s
 //! (sent there by [`xdongle_core::gip::Host`]). Each announced controller
 //! gets a virtual gamepad ([`Gamepad`]), removed when it turns off or leaves.
+//! The gamepad is created once IDENTIFY tells its buttons (Share), as xone;
+//! without IDENTIFY, at its first input (the host starts it after 2 s).
 //! All buffers are allocated once, when the reader starts (the gamepad when
-//! the controller announces itself): input reports never allocate.
+//! the controller is identified): input reports never allocate.
 //! Rumble requests are read by the [`crate::ff`] thread through
 //! [`Controllers::ff_fds`] / [`Controllers::ff_read`].
 
@@ -16,7 +18,7 @@ use crate::gamepad::{self, Backend, Gamepad};
 use xdongle_core::gip::report::Buttons;
 use xdongle_core::gip::rumble::FfEvent;
 use xdongle_core::gip::{
-    Battery, HostEvent, Identify, InputReport, Notice, ReceiveError, Receiver,
+    Announce, Battery, HostEvent, Identify, InputReport, Notice, Profile, ReceiveError, Receiver,
 };
 use xdongle_core::mt76::client::MAX_WCID;
 use xdongle_core::mt76::radio::MacFmt;
@@ -28,7 +30,61 @@ struct Slot<P> {
     input: InputReport,
     guide: bool,
     battery: Option<Battery>,
+    /// Last ANNOUNCE of the controller (`None` once it turned off).
+    announce: Option<Announce>,
+    profile: Profile,
     pad: Option<Gamepad<P>>,
+}
+
+/// Create the gamepad of client `wcid` if it has none yet and announced
+/// itself. Returns whether one was created.
+fn create<B: Backend>(
+    backend: &mut B,
+    wcid: u8,
+    announce: Option<&Announce>,
+    profile: &Profile,
+    pad: &mut Option<Gamepad<B::Pad>>,
+) -> bool {
+    let Some(a) = announce else { return false };
+    if pad.is_some() {
+        return false;
+    }
+    match backend.create(a, profile) {
+        Ok(p) => {
+            *pad = Some(Gamepad::new(p));
+            log::info!(
+                "client {wcid}: gamepad \"{}\" created{}{}",
+                gamepad::name(a),
+                if profile.has_share() { ", Share" } else { "" },
+                if profile.paddles.any() {
+                    ", paddles"
+                } else {
+                    ""
+                },
+            );
+            true
+        }
+        Err(e) => {
+            log::warn!(
+                "client {wcid}: cannot create the gamepad: {e} \
+                 (is /dev/uinput writable? run as root)"
+            );
+            false
+        }
+    }
+}
+
+/// Write `input` to the gamepad; on failure the gamepad is removed (returns
+/// `true`).
+fn forward<P: gamepad::Pad>(wcid: u8, pad: &mut Option<Gamepad<P>>, input: &InputReport) -> bool {
+    if let Some(p) = pad
+        && let Err(e) = p.input(input)
+    {
+        log::warn!("client {wcid}: gamepad write failed, removed: {e}");
+        *pad = None;
+        return true;
+    }
+    false
 }
 
 /// Reception state of every client.
@@ -49,6 +105,8 @@ impl<B: Backend> Controllers<B> {
                     input: InputReport::default(),
                     guide: false,
                     battery: None,
+                    announce: None,
+                    profile: Profile::default(),
                     pad: None,
                 })
                 .collect(),
@@ -161,6 +219,8 @@ impl<B: Backend> Controllers<B> {
             slot.input = InputReport::default();
             slot.guide = false;
             slot.battery = None;
+            slot.announce = None;
+            slot.profile = Profile::default();
             if slot.pad.take().is_some() {
                 changed = true;
                 log::info!("client {wcid}: replaced, gamepad removed");
@@ -171,6 +231,8 @@ impl<B: Backend> Controllers<B> {
             input,
             guide,
             battery,
+            announce,
+            profile,
             pad,
             ..
         } = slot;
@@ -188,18 +250,11 @@ impl<B: Backend> Controllers<B> {
                     a.firmware[2],
                     a.firmware[3]
                 );
+                // The gamepad waits for IDENTIFY (its buttons); one that
+                // exists already (same controller announcing again) stays.
+                *announce = Some(a);
                 if pad.is_none() {
-                    match backend.create(&a) {
-                        Ok(p) => {
-                            *pad = Some(Gamepad::new(p));
-                            changed = true;
-                            log::info!("client {wcid}: gamepad \"{}\" created", gamepad::name(&a));
-                        }
-                        Err(e) => log::warn!(
-                            "client {wcid}: cannot create the gamepad: {e} \
-                             (is /dev/uinput writable? run as root)"
-                        ),
-                    }
+                    *profile = Profile::new(&a, None);
                 }
                 emit(HostEvent::Announce(a));
             }
@@ -212,13 +267,23 @@ impl<B: Backend> Controllers<B> {
                         "client {wcid}: identified, {} interfaces",
                         id.interfaces().count()
                     );
+                    if pad.is_none()
+                        && let Some(a) = announce
+                    {
+                        *profile = Profile::new(a, Some(&id));
+                    }
+                    changed |= create(backend, wcid, announce.as_ref(), profile, pad);
                     emit(HostEvent::Identified);
                 }
-                None => log::warn!("client {wcid}: invalid IDENTIFY ({} bytes)", d.len()),
+                None => {
+                    log::warn!("client {wcid}: invalid IDENTIFY ({} bytes)", d.len());
+                    changed |= create(backend, wcid, announce.as_ref(), profile, pad);
+                }
             },
             Notice::Status(s) => {
                 if !s.connected {
                     log::info!("client {wcid}: controller turned off");
+                    *announce = None;
                     if pad.take().is_some() {
                         changed = true;
                         log::info!("client {wcid}: gamepad removed");
@@ -230,6 +295,7 @@ impl<B: Backend> Controllers<B> {
                 }
             }
             Notice::Guide(down) => {
+                changed |= create(backend, wcid, announce.as_ref(), profile, pad);
                 if let Some(p) = pad
                     && let Err(e) = p.guide(down)
                 {
@@ -245,20 +311,34 @@ impl<B: Backend> Controllers<B> {
                     );
                 }
             }
-            Notice::Input(r) => {
-                if r.buttons != input.buttons {
-                    log::debug!("client {wcid}: buttons {}", Buttons(r.buttons));
+            Notice::Input { report, data } => {
+                // No IDENTIFY: created now, without the Share button.
+                changed |= create(backend, wcid, announce.as_ref(), profile, pad);
+                let r = InputReport {
+                    extra: profile.input_extra(data, input.extra),
+                    ..report
+                };
+                if r.buttons != input.buttons || r.extra != input.extra {
+                    log::debug!(
+                        "client {wcid}: buttons {} extra {:#04x}",
+                        Buttons(r.buttons),
+                        r.extra
+                    );
                 }
                 log::trace!("client {wcid}: {r:?}");
                 *input = r;
-                if let Some(p) = pad
-                    && let Err(e) = p.input(&r)
-                {
-                    log::warn!("client {wcid}: gamepad write failed, removed: {e}");
-                    *pad = None;
-                    changed = true;
-                }
+                changed |= forward(wcid, pad, input);
             }
+            Notice::Firmware(d) => match profile.firmware_extra(d, input.extra) {
+                Some(e) => {
+                    if e != input.extra {
+                        log::debug!("client {wcid}: paddles {e:#04x}");
+                    }
+                    input.extra = e;
+                    changed |= forward(wcid, pad, input);
+                }
+                None => log::debug!("client {wcid}: FIRMWARE packet ({} bytes) ignored", d.len()),
+            },
             Notice::Other { header, data } => log::debug!(
                 "client {wcid}: GIP command {:#04x} options {:#04x} ({} bytes) ignored",
                 header.command,

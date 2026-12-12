@@ -20,7 +20,8 @@ use evdev::{
     AbsInfo, AbsoluteAxisCode as Abs, AttributeSet, BusType, EventSummary, EventType, FFEffectCode,
     FFEffectKind, InputEvent, InputId, KeyCode, UInputCode, UinputAbsSetup,
 };
-use xdongle_core::gip::report::button;
+use xdongle_core::gip::Profile;
+use xdongle_core::gip::report::{button, extra};
 use xdongle_core::gip::rumble::{Effect, FfEvent, MAX_EFFECTS};
 use xdongle_core::gip::{Announce, InputReport};
 
@@ -44,8 +45,9 @@ pub trait Pad {
 pub trait Backend {
     /// Device type.
     type Pad: Pad;
-    /// Create the device of the controller announced as `id`.
-    fn create(&mut self, id: &Announce) -> io::Result<Self::Pad>;
+    /// Create the device of the controller announced as `id`, with the
+    /// model-specific buttons of `profile`.
+    fn create(&mut self, id: &Announce, profile: &Profile) -> io::Result<Self::Pad>;
 }
 
 /// The real backend: `/dev/uinput`.
@@ -67,12 +69,15 @@ const FF_BATCH: usize = 32;
 impl Backend for Uinput {
     type Pad = UinputPad;
 
-    fn create(&mut self, id: &Announce) -> io::Result<UinputPad> {
+    fn create(&mut self, id: &Announce, profile: &Profile) -> io::Result<UinputPad> {
         let mut keys = AttributeSet::<KeyCode>::new();
         for (_, key) in BUTTONS {
             keys.insert(key);
         }
         keys.insert(KeyCode::BTN_MODE);
+        for key in extra_keys(profile) {
+            keys.insert(key);
+        }
         let name = name(id);
         let mut builder = VirtualDevice::builder()?
             .name(&name)
@@ -231,11 +236,37 @@ const BUTTONS: [(u16, KeyCode); 10] = [
     (button::R3, KeyCode::BTN_THUMBR),
 ];
 
+/// Model-specific buttons ([`InputReport::extra`]). Paddles use the
+/// kernel 6.17 codes (`BTN_GRIPL`…, absent from evdev 0.13), as xpad and
+/// xone; Share is `KEY_RECORD`.
+const EXTRA: [(u8, KeyCode); 5] = [
+    (extra::GRIP_L, KeyCode::new(0x224)),
+    (extra::GRIP_R, KeyCode::new(0x225)),
+    (extra::GRIP_L2, KeyCode::new(0x226)),
+    (extra::GRIP_R2, KeyCode::new(0x227)),
+    (extra::SHARE, KeyCode::KEY_RECORD),
+];
+
+/// Keys of `profile` among [`EXTRA`].
+fn extra_keys(profile: &Profile) -> impl Iterator<Item = KeyCode> {
+    let mut bits = 0;
+    if profile.paddles.any() {
+        bits |= extra::PADDLES;
+    }
+    if profile.has_share() {
+        bits |= extra::SHARE;
+    }
+    EXTRA
+        .into_iter()
+        .filter(move |(bit, _)| bits & bit != 0)
+        .map(|(_, key)| key)
+}
+
 /// Number of axes in [`axes`].
 const AXES: usize = 8;
 
 /// Most events a report can produce.
-const MAX_EVENTS: usize = BUTTONS.len() + AXES;
+const MAX_EVENTS: usize = BUTTONS.len() + EXTRA.len() + AXES;
 
 /// Axis values of a report. Y axes are inverted with `!` as xone/xpad
 /// (`-y` would overflow at −32768); the D-pad is a hat, down = +1.
@@ -292,6 +323,13 @@ impl<P: Pad> Gamepad<P> {
         for (bit, code) in BUTTONS {
             if changed & bit != 0 {
                 buf[n] = key(code, r.buttons & bit != 0);
+                n += 1;
+            }
+        }
+        let changed = self.last.extra ^ r.extra;
+        for (bit, code) in EXTRA {
+            if changed & bit != 0 {
+                buf[n] = key(code, r.extra & bit != 0);
                 n += 1;
             }
         }
@@ -353,6 +391,7 @@ pub mod testing {
     #[derive(Debug, Default)]
     pub struct FakePad {
         pub name: String,
+        pub profile: Profile,
         pub emitted: Vec<Vec<Ev>>,
         pub ff: Vec<FfEvent>,
         pub ff_fail: bool,
@@ -399,7 +438,7 @@ pub mod testing {
     impl Backend for CountingBackend {
         type Pad = CountingPad;
 
-        fn create(&mut self, _: &Announce) -> io::Result<CountingPad> {
+        fn create(&mut self, _: &Announce, _: &Profile) -> io::Result<CountingPad> {
             Ok(CountingPad::default())
         }
     }
@@ -414,13 +453,14 @@ pub mod testing {
     impl Backend for FakeBackend {
         type Pad = FakePad;
 
-        fn create(&mut self, id: &Announce) -> io::Result<FakePad> {
+        fn create(&mut self, id: &Announce, profile: &Profile) -> io::Result<FakePad> {
             if self.fail {
                 return Err(io::Error::from(io::ErrorKind::PermissionDenied));
             }
             self.created += 1;
             Ok(FakePad {
                 name: name(id),
+                profile: *profile,
                 ..FakePad::default()
             })
         }

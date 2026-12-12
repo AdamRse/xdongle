@@ -32,7 +32,15 @@ pub enum Notice<'a> {
     /// Guide button pressed / released.
     Guide(bool),
     /// Gamepad state.
-    Input(InputReport),
+    Input {
+        /// Common part.
+        report: InputReport,
+        /// Whole packet data (model-specific bytes: see
+        /// [`Profile`](super::profile::Profile)).
+        data: &'a [u8],
+    },
+    /// FIRMWARE packet (`0x0c`, Elite 2 paddles).
+    Firmware(&'a [u8]),
     /// Packet not handled (or from an accessory).
     Other {
         /// Its header.
@@ -236,7 +244,11 @@ fn dispatch(h: &Header, data: &[u8], out: &mut impl FnMut(Notice<'_>)) -> Result
         (true, cmd::STATUS) => Notice::Status(Status::parse(data).ok_or_else(malformed)?),
         (true, cmd::IDENTIFY) => Notice::Identify(data),
         (true, cmd::VIRTUAL_KEY) => Notice::Guide(parse_guide(data).ok_or_else(malformed)?),
-        (false, cmd::INPUT) => Notice::Input(InputReport::parse(data).ok_or_else(malformed)?),
+        (false, cmd::INPUT) => Notice::Input {
+            report: InputReport::parse(data).ok_or_else(malformed)?,
+            data,
+        },
+        (false, cmd::FIRMWARE) => Notice::Firmware(data),
         _ => Notice::Other { header: *h, data },
     };
     out(notice);

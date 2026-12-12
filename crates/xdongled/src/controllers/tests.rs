@@ -139,6 +139,14 @@ fn announce_frame(seq: u8) -> Vec<u8> {
     pkt(cmd::ANNOUNCE, opt::INTERNAL | opt::ACK, seq, &announce())
 }
 
+/// ANNOUNCE then the real chunked IDENTIFY of the One S: gamepad created.
+fn connect(c: &mut Controllers<FakeBackend>, wcid: u8, assoc: u32) {
+    run(c, wcid, assoc, &announce_frame(1));
+    for f in &REAL[..5] {
+        run(c, wcid, assoc, &unhex(f));
+    }
+}
+
 fn input_frame(seq: u8, buttons: u16) -> Vec<u8> {
     let mut d = vec![0; 14];
     d[..2].copy_from_slice(&buttons.to_le_bytes());
@@ -150,12 +158,16 @@ const BTN_SOUTH: u16 = 0x130;
 const BTN_MODE: u16 = 0x13c;
 
 #[test]
-fn announce_creates_one_gamepad_fed_by_inputs() {
+fn identify_creates_one_gamepad_fed_by_inputs() {
     let mut c = Controllers::new(FakeBackend::default());
     assert!(c.pad(1).is_none());
     run(&mut c, 1, 1, &announce_frame(1));
+    assert!(c.pad(1).is_none(), "waits for IDENTIFY");
+    connect(&mut c, 1, 1);
     run(&mut c, 1, 1, &announce_frame(2));
     assert_eq!(c.backend.created, 1);
+    // The One S has neither Share nor paddles.
+    assert_eq!(c.pad(1).map(|p| p.profile), Some(Profile::default()));
     assert_eq!(
         c.pad(1).map(|p| p.name.as_str()),
         Some("Microsoft Xbox One S Controller")
@@ -181,7 +193,7 @@ fn announce_creates_one_gamepad_fed_by_inputs() {
 #[test]
 fn gamepad_removed_when_turned_off_or_replaced() {
     let mut c = Controllers::new(FakeBackend::default());
-    run(&mut c, 1, 1, &announce_frame(1));
+    connect(&mut c, 1, 1);
     run(
         &mut c,
         1,
@@ -189,8 +201,11 @@ fn gamepad_removed_when_turned_off_or_replaced() {
         &pkt(cmd::STATUS, opt::INTERNAL, 2, &[0x06, 0, 0, 0]),
     );
     assert!(c.pad(1).is_none());
+    // Turned off: a late input does not bring the gamepad back.
+    run(&mut c, 1, 1, &input_frame(3, 0));
+    assert!(c.pad(1).is_none());
 
-    run(&mut c, 1, 1, &announce_frame(3));
+    connect(&mut c, 1, 1);
     assert!(c.pad(1).is_some());
     // Another controller in the same slot: the old gamepad goes away.
     run(&mut c, 1, 2, &input_frame(1, 0));
@@ -201,8 +216,8 @@ fn gamepad_removed_when_turned_off_or_replaced() {
 #[test]
 fn retain_removes_departed_clients() {
     let mut c = Controllers::new(FakeBackend::default());
-    run(&mut c, 1, 1, &announce_frame(1));
-    run(&mut c, 3, 7, &announce_frame(1));
+    connect(&mut c, 1, 1);
+    connect(&mut c, 3, 7);
     c.retain(|w| if w == 3 { 7 } else { 0 });
     assert!(c.pad(1).is_none());
     assert!(c.pad(3).is_some());
@@ -216,6 +231,7 @@ fn reception_goes_on_without_uinput() {
     });
     let ev = run(&mut c, 1, 1, &announce_frame(1));
     assert!(matches!(ev[1], HostEvent::Announce(_)));
+    connect(&mut c, 1, 1);
     assert!(c.pad(1).is_none());
     run(&mut c, 1, 1, &input_frame(2, button::A));
 }
@@ -228,7 +244,7 @@ fn rumble_requests_carry_the_association_and_gamepad_changes_wake_the_ff_thread(
     let mut c = Controllers::new(FakeBackend::default());
     let waker = Waker::new().unwrap();
     c.set_waker(waker.clone());
-    run(&mut c, 2, 9, &announce_frame(1));
+    connect(&mut c, 2, 9);
     assert!(waker.clear(), "gamepad created");
     assert!(!waker.clear());
 
@@ -254,7 +270,7 @@ fn rumble_requests_carry_the_association_and_gamepad_changes_wake_the_ff_thread(
     assert!(waker.clear(), "gamepad removed");
 
     // Removal by retain wakes too.
-    run(&mut c, 3, 4, &announce_frame(1));
+    connect(&mut c, 3, 4);
     assert!(waker.clear());
     c.retain(|_| 0);
     assert!(c.pad(3).is_none());
@@ -263,4 +279,105 @@ fn rumble_requests_carry_the_association_and_gamepad_changes_wake_the_ff_thread(
     let mut fds = Vec::new();
     c.ff_fds(&mut fds);
     assert!(fds.is_empty());
+}
+
+/// ANNOUNCE of product `pid`, firmware `major.minor`.
+fn announce_of(pid: u16, major: u16, minor: u16) -> Vec<u8> {
+    let mut d = announce();
+    d[10..12].copy_from_slice(&pid.to_le_bytes());
+    d[12..14].copy_from_slice(&major.to_le_bytes());
+    d[14..16].copy_from_slice(&minor.to_le_bytes());
+    pkt(cmd::ANNOUNCE, opt::INTERNAL | opt::ACK, 1, &d)
+}
+
+/// Single-packet IDENTIFY: class "G", one interface.
+fn identify_frame(guid: &[u8; 16]) -> Vec<u8> {
+    let mut body = vec![0u8; 16];
+    body[10] = 16; // classes
+    body[12] = 20; // interfaces
+    body.extend_from_slice(&[1, 1, 0, b'G', 1]);
+    body.extend_from_slice(guid);
+    let mut d = vec![0u8; 16];
+    d.extend_from_slice(&body);
+    pkt(cmd::IDENTIFY, opt::INTERNAL, 2, &d)
+}
+
+const KEY_RECORD: u16 = 167;
+const BTN_GRIPL: u16 = 0x224;
+const BTN_GRIPR: u16 = 0x225;
+const BTN_GRIPL2: u16 = 0x226;
+const BTN_GRIPR2: u16 = 0x227;
+
+#[test]
+fn series_share_button() {
+    use xdongle_core::gip::report::GUID_SHARE;
+
+    let mut c = Controllers::new(FakeBackend::default());
+    run(&mut c, 1, 1, &announce_of(0x0b12, 5, 17));
+    let ev = run(&mut c, 1, 1, &identify_frame(&GUID_SHARE));
+    assert!(ev.contains(&HostEvent::Identified));
+    let pad = c.pad(1).unwrap();
+    assert!(pad.profile.has_share());
+    assert_eq!(pad.name, "Microsoft Xbox Series X|S Controller");
+
+    // Series input report: 14 common bytes + 18 more, Share at len - 18.
+    let mut d = vec![0u8; 32];
+    d[32 - 18] = 1;
+    run(&mut c, 1, 1, &pkt(cmd::INPUT, 0, 3, &d));
+    run(&mut c, 1, 1, &pkt(cmd::INPUT, 0, 4, &d));
+    d[32 - 18] = 0;
+    run(&mut c, 1, 1, &pkt(cmd::INPUT, 0, 5, &d));
+    assert_eq!(
+        c.pad(1).unwrap().emitted,
+        [vec![(KEY, KEY_RECORD, 1)], vec![(KEY, KEY_RECORD, 0)]]
+    );
+}
+
+#[test]
+fn without_identify_created_at_first_input_without_share() {
+    let mut c = Controllers::new(FakeBackend::default());
+    run(&mut c, 1, 1, &announce_of(0x0b12, 5, 17));
+    assert!(c.pad(1).is_none());
+    let mut d = vec![0u8; 32];
+    d[32 - 18] = 1;
+    d[0] = 0x10; // A
+    run(&mut c, 1, 1, &pkt(cmd::INPUT, 0, 3, &d));
+    let pad = c.pad(1).unwrap();
+    assert!(!pad.profile.has_share());
+    assert_eq!(pad.emitted, [vec![(KEY, BTN_SOUTH, 1)]]);
+}
+
+#[test]
+fn elite_2_paddles_from_input_and_firmware_packets() {
+    let mut c = Controllers::new(FakeBackend::default());
+    run(&mut c, 1, 1, &announce_of(0x0b00, 5, 1));
+    run(&mut c, 1, 1, &identify_frame(&[0; 16]));
+    let mut d = vec![0u8; 30];
+    d[18] = 0b0101; // P1, P3
+    run(&mut c, 1, 1, &pkt(cmd::INPUT, 0, 3, &d));
+    assert_eq!(
+        c.pad(1).unwrap().emitted,
+        [vec![(KEY, BTN_GRIPL, 1), (KEY, BTN_GRIPR, 1)]]
+    );
+
+    // Firmware 5.11: paddles in FIRMWARE packets, kept by the inputs.
+    run(&mut c, 2, 2, &announce_of(0x0b00, 5, 11));
+    run(&mut c, 2, 2, &identify_frame(&[0; 16]));
+    let mut fw = vec![0u8; 16];
+    fw[14] = 0b1010; // P2, P4
+    run(&mut c, 2, 2, &pkt(cmd::FIRMWARE, 0, 3, &fw));
+    run(&mut c, 2, 2, &pkt(cmd::INPUT, 0, 4, &[0u8; 30]));
+    fw[14] = 0;
+    run(&mut c, 2, 2, &pkt(cmd::FIRMWARE, 0, 5, &fw));
+    assert_eq!(
+        c.pad(2).unwrap().emitted,
+        [
+            vec![(KEY, BTN_GRIPL2, 1), (KEY, BTN_GRIPR2, 1)],
+            vec![(KEY, BTN_GRIPL2, 0), (KEY, BTN_GRIPR2, 0)]
+        ]
+    );
+    // A One S ignores FIRMWARE packets.
+    connect(&mut c, 3, 3);
+    run(&mut c, 3, 3, &pkt(cmd::FIRMWARE, 0, 3, &[0xff; 16]));
+    assert!(c.pad(3).unwrap().emitted.is_empty());
 }
