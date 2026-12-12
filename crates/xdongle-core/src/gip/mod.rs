@@ -52,6 +52,9 @@ pub mod cmd {
     pub const LED: u8 = 0x0a;
     /// Firmware data, Elite 2 paddles.
     pub const FIRMWARE: u8 = 0x0c;
+    /// "Extra data" sent to Elite 2 controllers with firmware 5.11 and
+    /// later, so they report their paddles (xone `gip_init_extra_data`).
+    pub const EXTRA_DATA: u8 = 0x4d;
     /// Extended command, serial number (internal).
     pub const EXTENDED: u8 = 0x1e;
     /// Input report.

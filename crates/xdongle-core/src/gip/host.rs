@@ -16,6 +16,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::profile::Paddles;
 use super::report::Announce;
 use super::rumble::{FfEvent, Mixer};
 use super::{OutPacket, Sequence, power};
@@ -291,6 +292,10 @@ impl Host {
                 continue;
             }
             send(wcid, OutPacket::power(CLIENT, self.seq.take(), power::ON));
+            // Right after power on, as xone `gip_gamepad_probe`.
+            if Paddles::of(&s.announce).needs_extra_data() {
+                send(wcid, OutPacket::extra_data(CLIENT, self.seq.take()));
+            }
             send(wcid, OutPacket::led_on(CLIENT, self.seq.take()));
             send(wcid, OutPacket::rumble_init(CLIENT, self.seq.take()));
             s.phase = Phase::Ready;
