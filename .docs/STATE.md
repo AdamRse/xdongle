@@ -1,10 +1,10 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-12. 07, 08 validées ; 09, 10 faites, non testées faute de matériel ; 11 (.deb) faite, test matériel en attente (`scripts/deb-test.sh`). Prochaine : 12 (optionnelle).
+Dernière mise à jour : 2026-12-12. 07, 08 validées ; 09, 10 faites, non testées faute de matériel ; 11 (.deb) validée sur matériel (02e6). Prochaine : 12 (optionnelle).
 Archives : `HISTORY.md` (`grep -n` uniquement).
 
 ## Ouvert
-- 11 : `.deb` jamais installé ; retour de `scripts/deb-test.sh` (`outputs/summary.txt`). `release.yml` jamais déclenché (1ᵉʳ tag `v0.1.0`). Vérifier : `apt remove` garde le firmware (postrm présent → état config-files attendu).
+- 11 : `release.yml` jamais déclenché (1ᵉʳ tag `v0.1.0` à surveiller). Poste de dev : plus rien d'installé après `deb-test.sh` (choix « rien ») → réinstaller (`install.sh` ou `.deb`) avant tout test matériel.
 - 10 : 02fe/02f9/091e jamais vus sur matériel ; retour attendu via `scripts/dongle-report.sh` (`outputs/dongle-report.txt`). Si échec : comparer à PROTOCOL §2 (tailles/build) et §6.
 - 09 : Partage/palettes jamais vus sur matériel ; si retour d'utilisateur : comparer trames (`--capture`) à PROTOCOL §5 INPUT. Elite 2 Core (`0b22`) sans palettes (comme xone).
 - 08 : test en jeu non fait (seulement `fftest`) ; si plainte : `scripts/rumble-test.sh`.
@@ -31,7 +31,8 @@ Archives : `HISTORY.md` (`grep -n` uniquement).
 - Jamais `Shared::clients` verrouillé pendant une commande MCU (interblocage).
 - Un seul lecteur par EP IN : `Mt76::wait_response` ne lit plus l'EP après `attach_responses`.
 - File d'événements 64 : ACK perdus si pleine (warn). Les entrées n'y passent pas.
-- `fetch-firmware.sh` saute un fichier déjà présent au bon SHA-256 (postinst idempotent).
+- `fetch-firmware.sh` saute un fichier déjà présent au bon SHA-256 (postinst idempotent). cabextract : « possible N extra bytes at end of file » sur 02fe/02f9/091e = sans gravité (SHA-256 OK).
+- Arrêt du service (`apt remove`, `systemctl stop`) : LED du dongle éteinte = normal (dongle éteint proprement).
 - Hérités nusb/evdev (copie bulk_in, allocations init, panique `process_ff_upload`) : HISTORY étape 10.
 - FF : un dup de fd garde le périphérique uinput vivant → `Waker` réveille `xdongle-ff` à chaque suppression (sinon manette fantôme). `with_ff_effects_max` obligatoire (0 = uploads refusés). L'effacement d'un effet est précédé d'un stop par le noyau.
 - Mode appairage reste actif après une reconnexion (jusqu'au timeout 60 s) : à revoir si gênant.
