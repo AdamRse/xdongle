@@ -142,6 +142,21 @@ fn errors_carry_hints() {
 }
 
 #[test]
+fn timeouts_stop_the_service_for_good() {
+    for e in [
+        Mt76Error::Unresponsive,
+        Mt76Error::Timeout("firmware start"),
+        Mt76Error::Usb(UsbError::Timeout),
+    ] {
+        let err = explain(e);
+        assert!(err.is::<Unavailable>());
+        assert!(err.to_string().contains("unplug the dongle for 10 s"));
+    }
+    assert!(!explain(Mt76Error::Usb(UsbError::Busy)).is::<Unavailable>());
+    assert!(!retryable(&Mt76Error::Unresponsive));
+}
+
+#[test]
 fn gip_events_of_unknown_clients_are_dropped() {
     let (m, mut dongle) = mock_dongle();
     let (tx, rx) = mpsc::sync_channel(8);
