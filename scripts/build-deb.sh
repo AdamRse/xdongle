@@ -4,7 +4,9 @@
 # Build the Debian package of Xdongle (target/deb/xdongle_<version>_<arch>.deb)
 # with dpkg-deb only (no debhelper). The Microsoft firmware is not packaged:
 # the postinst downloads it (packaging/deb/postinst).
-# Install: sudo apt install ./target/deb/xdongle_*.deb
+# Local builds get a "+dev" version so that each new build upgrades the
+# installed package; --release keeps the plain Cargo version (GitHub releases).
+# Install or upgrade: sudo apt install ./target/deb/xdongle_*.deb
 set -euo pipefail
 umask 022
 
@@ -20,6 +22,7 @@ Build the Debian package of Xdongle in target/deb/ and print its path.
 
 Options:
   --no-build   package the binary already built (target/release/xdongled)
+  --release    plain Cargo version (X.Y.Z) instead of X.Y.Z+dev.<date>.<commit>
   -h, --help   show this help
 EOF
 }
@@ -30,9 +33,11 @@ die() {
 }
 
 build=1
+release=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-build) build=0 ;;
+        --release) release=1 ;;
         -h | --help)
             usage
             exit 0
@@ -54,6 +59,13 @@ readonly BIN="$REPO/target/release/xdongled"
 
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$REPO/Cargo.toml" | head -n 1)"
 [ -n "$version" ] || die "version not found in Cargo.toml"
+if [ "$release" -eq 0 ]; then
+    # Sorts after X.Y.Z (and after the previous local builds), before the
+    # next release: dpkg/apt then treat each build as an upgrade.
+    version="$version+dev.$(date -u +%Y%m%d.%H%M%S)"
+    commit="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || true)"
+    [ -z "$commit" ] || version="$version.g$commit"
+fi
 arch="$(dpkg --print-architecture)"
 # Highest glibc symbol version the binary needs.
 glibc="$(objdump -T "$BIN" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -n 1)"
@@ -117,6 +129,8 @@ chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 
 out="$REPO/target/deb"
 mkdir -p "$out"
+# Keep only this build: "apt install ./target/deb/xdongle_*.deb" stays unambiguous.
+rm -f "$out"/xdongle_*.deb
 deb="$out/xdongle_${version}_${arch}.deb"
 dpkg-deb --root-owner-group -Zxz --build "$root" "$deb" >/dev/null
 echo "$deb"
