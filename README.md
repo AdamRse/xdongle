@@ -118,6 +118,8 @@ Arrête le service (manettes et dongle éteints proprement), retire le programme
 - **Dongle autre que le 2015 qui ne marche pas** : `./scripts/dongle-report.sh` et joindre `outputs/dongle-report.txt` à un ticket.
 - **`--probe` : « Access … root only » (WARN)** : normal, seul le service (root) accède au dongle. En `FAIL` (service non installé) : `./scripts/install.sh`.
 - **Le service ne démarre pas au branchement** : `systemctl status xdongled` et `journalctl -u xdongled -b`. Code de sortie 69 = pas de dongle ou pas de firmware (pas de relance automatique : corriger puis rebrancher). Relancer `./scripts/install.sh` en cas de doute.
+- **Démarrage ou sortie de veille très lents (~1 min, écrans noirs) avec le dongle branché, dongle absent de `lsusb`** : le dongle est bloqué et le noyau s'épuise à le reconnaître. Les ports USB restent alimentés PC éteint ou en veille, donc seul un **débranchement du dongle (10 s)** le débloque (ou couper la prise du PC 30 s). Ensuite : `./scripts/sleep-boot-test.sh` vérifie veille et redémarrages. Depuis B01, le service s'arrête (code 69, « unplug the dongle for 10 s ») au lieu d'insister quand le dongle ne répond plus.
+- **Veille** : le service est arrêté proprement avant la veille (manettes éteintes) puis relancé ~2 s après le réveil (`/usr/lib/systemd/system-sleep/xdongle`). Rappuyer sur le bouton Xbox de la manette au réveil.
 - **Après une mise en veille, la manette ne se reconnecte pas** : attendre ~10 s puis appuyer sur son bouton Xbox ; sinon débrancher/rebrancher le dongle. Transmettre `journalctl -u xdongled -b`.
 - **`fetch-firmware.sh` : « no cab extractor found »** : `sudo apt install cabextract`.
 - **`fetch-firmware.sh` : « checksum mismatch »** : fichier corrompu ou modifié côté Microsoft. Relancer ; si ça persiste, ouvrir un ticket.
@@ -205,6 +207,7 @@ Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; cons
 - `./scripts/model-test.sh` (≈ 3 min) : non-régression avec une manette One S (création de la manette virtuelle après identification, boutons, extinction/rallumage, aucun bouton Partage/palette fantôme).
 - `./scripts/rumble-test.sh` (≈ 3 min) : installe la version en cours, fait vibrer la manette avec `fftest` (paquet `joystick`, installé si besoin), test en jeu facultatif.
 - `./scripts/perf-test.sh` (≈ 4 min) : installe la version en cours, mesure le CPU du service au repos puis en utilisation, et la latence ajoutée.
+- `./scripts/sleep-boot-test.sh` (≈ 5 min, puis `--after-reboot` après un redémarrage et après un arrêt complet) : installe le paquet, 3 cycles de veille/réveil automatiques, temps de démarrage et erreurs USB (dongle bloqué, B01).
 - `./scripts/service-test.sh` (≈ 10 min ; `--warm` ≈ 5 min : veille, plantage, arrêt) : installation, branchement/débranchement, appairage sans sudo, veille, plantage simulé, arrêt propre.
 - `./scripts/uinput-test.sh` (≈ 5 min) : manette virtuelle (création, boutons, sticks, gâchettes, suppression, test en jeu facultatif). Installe `evtest` si besoin.
 - `./scripts/gip-test.sh` (≈ 5 min) : dialogue avec la manette (connexion, boutons dans les journaux, appairage).
@@ -214,7 +217,7 @@ Pour lancer une tâche : `git switch main && git pull`, puis dire à l'agent « 
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), paquet (`build-deb.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh`, `dongle-report.sh`, `deb-test.sh` : étapes 04 à 11).
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), paquet (`build-deb.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh`, `dongle-report.sh`, `deb-test.sh`, `sleep-boot-test.sh` : étapes 04 à 11, B01).
 - `dist/` : règle udev et service systemd (installés par `install.sh`, adaptés à `/usr` dans le paquet).
 - `packaging/deb/` : scripts du paquet Debian (`preinst`, `postinst`, `prerm`, `postrm`), `control.in`, `copyright`.
 - `.github/workflows/` : CI (`ci.yml`) et publication du `.deb` sur tag `v*` (`release.yml`).
