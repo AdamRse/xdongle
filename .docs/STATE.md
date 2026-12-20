@@ -5,7 +5,7 @@ Archives : `HISTORY.md` (`grep -n`).
 
 ## Ouvert
 - B01 validé (2026-12-20). Non-régression veille/boot : `scripts/sleep-boot-test.sh` (+ `--after-reboot`). `service-test.sh` (veille) écrit avant le hook de veille : attendus à revoir si relancé.
-- B02 : publication par PR `release/*` jamais essayée (1ʳᵉ à surveiller : onglet Actions). v0.1.0 (tag) publiée OK. Poste de dev : `.deb` 0.1.0 (build B01).
+- B02 : publication par PR `release/*` jamais essayée (1ʳᵉ à surveiller). v0.1.0 (tag) publiée OK. Poste de dev : `.deb` 0.1.0 (build B01).
 - Jamais vus sur matériel : 02fe/02f9/091e (retour `dongle-report.sh` ; sinon PROTOCOL §2, §6), Partage/palettes (`--capture` vs PROTOCOL §5), vibrations en jeu (`rumble-test.sh`).
 
 ## Code (vue d'ensemble, détails : `grep -n 'pub fn' <fichier>`)
