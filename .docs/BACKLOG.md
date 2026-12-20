@@ -9,7 +9,7 @@ Nouvelle tâche : `## BXX — titre` (numéro suivant), puis ligne `**Statut** �
 
 ## B01 — Dongle 02e6 bloqué : boot +65 s, sortie de veille +65 s, écrans noirs
 
-**Statut** : À faire · **Priorité** : haute · **Signalé** : 2026-12-20 · **Modèle** : 02e6 (port `1-7`, `Bus 001`)
+**Statut** : En cours · **Priorité** : haute · **Signalé** : 2026-12-20 · **Modèle** : 02e6 (port `1-7`, `Bus 001`)
 
 ### Symptômes (poste de dev, Ubuntu/Kubuntu 26.10, noyau 7.3.0-15, KDE Wayland, NVIDIA 620 open)
 - Démarrage : 1 min 51 s au total dont **1 min 12 s « kernel »** (`systemd-analyze`). Normal attendu : ~40 s.
