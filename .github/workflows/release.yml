@@ -1,34 +1,62 @@
 name: Release
 
-# Push a tag `v<version>` (same version as Cargo.toml) to build the Debian
-# package and publish it in a GitHub release.
+# Build the Debian package and publish it in a GitHub release (marked latest):
+# - usual way: merge a pull request from a `release/<version>` branch into
+#   main (branch pushed by scripts/update.sh); the tag `v<version>` is created
+#   on the merge commit;
+# - fallback: push a tag `v<version>` by hand.
+# In both cases <version> must be the Cargo.toml version.
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    types: [closed]
+    branches: [main]
 
 permissions:
   contents: write
 
 jobs:
   deb:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.merged &&
+       startsWith(github.event.pull_request.head.ref, 'release/') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     # Oldest supported runner: the binary then runs on older glibc too.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.ref }}
       - name: System dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config binutils
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Tag matches the Cargo version
+      - name: Version and tag
+        id: version
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-          test "v$version" = "$GITHUB_REF_NAME" ||
-            { echo "tag $GITHUB_REF_NAME != Cargo version $version"; exit 1; }
+          tag="v$version"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$tag" = "$GITHUB_REF_NAME" ||
+              { echo "tag $GITHUB_REF_NAME != Cargo version $version"; exit 1; }
+          else
+            test "$HEAD_REF" = "release/$version" ||
+              { echo "branch $HEAD_REF != release/$version (Cargo version)"; exit 1; }
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "tag $tag already exists"; exit 1
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Tests
         run: cargo test --workspace --locked
       - name: Build the package
         id: deb
-        run: echo "path=$(scripts/build-deb.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "path=$(scripts/build-deb.sh --release)" >> "$GITHUB_OUTPUT"
       - name: Check the package
         run: |
           dpkg-deb --info "${{ steps.deb.outputs.path }}"
@@ -36,6 +64,9 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "${{ steps.deb.outputs.path }}" \
-            --title "Xdongle $GITHUB_REF_NAME" --generate-notes
+          # Creates the tag on the merge commit when it does not exist yet.
+          gh release create "$TAG" "${{ steps.deb.outputs.path }}" \
+            --target "$SHA" --title "Xdongle $TAG" --generate-notes --latest
