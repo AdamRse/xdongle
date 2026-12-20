@@ -3,7 +3,7 @@
 Driver Linux en espace utilisateur (Rust) pour le **dongle USB sans fil Xbox One** et les manettes Xbox One (puis Series X|S et Elite).
 La manette apparaît comme une manette standard, utilisable par les jeux (Steam, SDL…). Aucun module kernel : Xdongle survit aux mises à jour du noyau.
 
-> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Le service démarre tout seul au branchement du dongle (après installation du paquet `.deb` ou `./scripts/install.sh`). Vibrations : faites. Series X|S (bouton Partage) et Elite (palettes) : pris en charge mais non testés sur matériel (retours bienvenus). Voir `.docs/ROADMAP.md`.
+> 🚧 **En développement** : le dongle s'initialise, appaire et connecte une manette Xbox One, qui apparaît comme une manette virtuelle pour les jeux. Le service démarre tout seul au branchement du dongle (après installation du paquet `.deb` ou `./scripts/install.sh`). Vibrations : faites. Series X|S (bouton Partage) et Elite (palettes) : pris en charge mais non testés sur matériel (retours bienvenus). Suivi : `.docs/BACKLOG.md`.
 
 ## Fonctionnalités prévues
 - Reconnaissance du dongle et appairage des manettes.
@@ -195,9 +195,9 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 - L'agent ne se souvient pas des conversations passées, ni de l'ancienne machine : c'est voulu. Il lit `CLAUDE.md` → `.docs/WORKFLOW.md` → `.docs/STATE.md`, qui contiennent tout l'historique utile.
 
 ### 7. Reprendre là où on en est
-L'étape en cours et la suite sont toujours indiquées en tête de `.docs/STATE.md` et dans `.docs/ROADMAP.md`.
+L'état est indiqué en tête de `.docs/STATE.md`. La feuille de route (`.docs/ROADMAP.md`) est terminée : le travail se fait désormais tâche par tâche depuis `.docs/BACKLOG.md` (bugs, améliorations).
 
-**État au 2026-12-12 : étape 11 faite et validée** (paquet `.deb` testé sur matériel ; publication par tag GitHub pas encore essayée). Étapes 09 (Series X|S / Elite) et 10 (autres dongles) codées, non testées faute de matériel. Prochaine : étape 12 (optionnelle : chiffrement radio).
+**État au 2026-12-20 : feuille de route terminée** (paquet `.deb` testé sur matériel ; publication par tag GitHub pas encore essayée). Series X|S / Elite et autres dongles : codés, non testés faute de matériel. Suite : tâches de `.docs/BACKLOG.md`.
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
 - `./scripts/deb-test.sh` (≈ 5 min) : construit et installe le paquet `.deb` (remplace l'installation par script), vérifie firmware/service/manette, puis `apt remove` et `apt purge`, et te laisse choisir l'état final (paquet, script ou rien).
@@ -209,7 +209,7 @@ Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; cons
 - `./scripts/uinput-test.sh` (≈ 5 min) : manette virtuelle (création, boutons, sticks, gâchettes, suppression, test en jeu facultatif). Installe `evtest` si besoin.
 - `./scripts/gip-test.sh` (≈ 5 min) : dialogue avec la manette (connexion, boutons dans les journaux, appairage).
 
-Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull`, puis dire à l'agent « Tu peux faire l'étape XX ».
+Pour lancer une tâche : `git switch main && git pull`, puis dire à l'agent « Tu peux faire une tâche du backlog » (il prend la plus prioritaire) ou « Tu peux faire la tâche BXX ». Un agent (une conversation) par tâche.
 
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
@@ -218,7 +218,7 @@ Plus tard, pour reprendre n'importe quelle étape : `git switch main && git pull
 - `dist/` : règle udev et service systemd (installés par `install.sh`, adaptés à `/usr` dans le paquet).
 - `packaging/deb/` : scripts du paquet Debian (`preinst`, `postinst`, `prerm`, `postrm`), `control.in`, `copyright`.
 - `.github/workflows/` : CI (`ci.yml`) et publication du `.deb` sur tag `v*` (`release.yml`).
-- `.docs/` : documentation pour les agents (workflow, roadmap, spécifications, protocole, état, historique).
+- `.docs/` : documentation pour les agents (workflow, backlog, roadmap archivée, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).
 
 ## Licence

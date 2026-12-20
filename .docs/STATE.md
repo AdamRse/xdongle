@@ -1,6 +1,6 @@
 # État — passation
 
-Dernière mise à jour : 2026-12-12. 07, 08 validées ; 09, 10 faites, non testées faute de matériel ; 11 (.deb) validée sur matériel (02e6). Prochaine : 12 (optionnelle).
+Dernière mise à jour : 2026-12-20. Roadmap terminée (11 validée ; 12 optionnelle non planifiée). Travail désormais piloté par `BACKLOG.md` (une tâche = un agent).
 Archives : `HISTORY.md` (`grep -n` uniquement).
 
 ## Ouvert

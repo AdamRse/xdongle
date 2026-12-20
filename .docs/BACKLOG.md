@@ -1,7 +1,9 @@
 # Backlog
 
-Tâches hors `ROADMAP.md` (bugs, améliorations). Statuts : `À faire` / `En cours` / `Fait`.
-Une tâche traitée → résumé dans `HISTORY.md`, statut mis à jour ici.
+Source de travail des agents depuis la fin de `ROADMAP.md` (voir `WORKFLOW.md`). Une tâche = un agent.
+Statuts : `À faire` / `En cours` / `Fait`. Priorités : haute / moyenne / basse.
+Une tâche traitée → détail dans `HISTORY.md`, résumé court + statut ici.
+Nouvelle tâche : `## BXX — titre` (numéro suivant), puis ligne `**Statut** · **Priorité** · **Signalé** (date)`, symptômes, pistes, validation.
 
 ---
 

@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Archive** : roadmap terminée le 2026-12-20. Travail suivant : `.docs/BACKLOG.md`. L'étape 12 (optionnelle) n'est pas planifiée ; la reprendre = l'ajouter au backlog.
+
 Statuts : `🔲 à faire` · `🔄 en cours` · `✅ fait` · `⏸️ bloqué`
 Ordre strict. Références protocole : `PROTOCOL.md` (§ indiqués).
 
