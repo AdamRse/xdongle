@@ -9,9 +9,9 @@ Nouvelle tâche : `## BXX — titre` (numéro suivant), puis ligne `**Statut** �
 
 ## B01 — Dongle 02e6 bloqué : boot +65 s, sortie de veille +65 s, écrans noirs
 
-**Statut** : À faire (codé 2026-12-20, **attente validation matérielle**) · **Priorité** : haute · **Signalé** : 2026-12-20 · **Modèle** : 02e6
+**Statut** : Fait (validé sur matériel 2026-12-20) · **Priorité** : haute · **Signalé** : 2026-12-20 · **Modèle** : 02e6
 
 - Symptômes : dongle absent de `lsusb`, noyau bloqué ~65 s sur `usb 1-7` (descriptor read -110) au boot et à chaque reprise ; débranché → normal.
 - Cause probable : puce plantée le 15/12 au démarrage du firmware sur reset à chaud (attente muette de 500 ms, cf. xone), puis martelée par les relances ; seul un débranchement physique la récupère.
 - Fait : quiesce + keepalive (xone), `Unresponsive` → sortie 69 sans relance, 2 tentatives, LPM USB coupé (udev), hook systemd-sleep (stop/start). Détail : HISTORY « B01 ».
-- Reste : débrancher/rebrancher le dongle, `scripts/sleep-boot-test.sh` puis `--after-reboot` (à chaud + arrêt complet) ; critères : 0 erreur USB, service actif, bureau < 5 s. Puis statut `Fait`, suppression éventuelle du script.
+- Validation : 3 veilles + redémarrage à chaud + arrêt complet : 0 erreur USB, noyau 6,4 s (au lieu de 72 s), bureau rapide, manette reconnectée. Test de non-régression : `scripts/sleep-boot-test.sh`.

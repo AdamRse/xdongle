@@ -22,6 +22,12 @@ Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 - udev : `power/usb2_hardware_lpm` = 0. Hook systemd-sleep (stop/start).
 - Test : `scripts/sleep-boot-test.sh` (+ `--after-reboot`).
 
+### Validation matérielle (2026-12-20)
+- Dongle récupéré par débranchement 10 s. LPM : `disabled`.
+- 3 × veille (réveil RTC) : 0 erreur USB, hook `dongle stopped` puis relance OK, bureau < 5 s, manette reconnectée.
+- Redémarrage à chaud et arrêt complet : noyau 6,35 / 6,38 s (avant : 72 s), 0 erreur USB ; arrêt propre au boot précédent ; firmware résident même après arrêt complet → reset + ré-upload OK du 1ᵉʳ coup (`firmware running` 0,65 s, prêt 1,8 s).
+- Script de test : abandon sous `set -e`/`pipefail` quand `grep` ne trouve rien (corrigé).
+
 ## 2026-12-12 — étape 11 (retiré de STATE)
 - (06) warn « did not answer… » trompeur après reset à chaud : HISTORY étape 10.
 - Veille (06) : `SuspendWatch` (BOOTTIME − MONOTONIC, toutes les 2 s) → `End::Resumed` ; `End::Unplugged` → `wait_dongle` 10 s (vide la file : messages des anciens lecteurs) → ré-init complète ; sinon fin.
