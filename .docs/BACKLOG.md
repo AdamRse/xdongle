@@ -9,9 +9,10 @@ Nouvelle tâche : `## BXX — titre` (numéro suivant), puis ligne `**Statut** �
 
 ## B02 — Mise à jour du paquet et publication des versions
 
-**Statut** : En cours · **Priorité** : haute · **Signalé** : 2026-12-20
+**Statut** : Fait (2026-12-20 ; 1ʳᵉ publication par PR à surveiller) · **Priorité** : haute · **Signalé** : 2026-12-20
 
-- Demande : un `.deb` plus récent met à jour le driver installé ; script de montée de version (X.Y / X.Y.Z) → branche `release/X.Y.Z` → PR fusionnée = release GitHub avec le `.deb`.
+- Demande : un `.deb` plus récent met à jour le driver installé ; script de montée de version → PR fusionnée = release GitHub avec le `.deb`.
+- Fait : builds locaux `X.Y.Z+dev.<date>.g<commit>` (`--release` : version exacte) ; `postinst` signale la mise à jour ; `scripts/update.sh` (demande X.Y/X.Y.Z, vérifs, push `release/X.Y.Z`) ; `release.yml` : PR `release/*` fusionnée → tag + release Latest. Détail : HISTORY « B02 ».
 
 ## B01 — Dongle 02e6 bloqué : boot +65 s, sortie de veille +65 s, écrans noirs
 

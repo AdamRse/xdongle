@@ -3,6 +3,14 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## 2026-12-20 — B02 — Mise à jour du paquet et publication des versions
+
+- Constat : `apt install ./x.deb` de même version qu'installée → « déjà la dernière version », rien ne se passe (builds locaux successifs tous en 0.1.0). Version différente : dpkg fait déjà la mise à jour (prerm `upgrade` arrête le service, postinst `configure <ancienne>` : firmware valide conservé par `fetch-firmware` (SHA-256), udev trigger relance le service).
+- Choix utilisateur : suffixe `+dev` pour les builds locaux ; branche `release/X.Y.Z` ; vérifs fmt/clippy/tests dans le script avant push.
+- `+dev.<date>` : > X.Y.Z (release dont on part), < X.Y.(Z+1) (release suivante). Cas limite ignoré : build local sur la branche `release/X.Y.Z` > release X.Y.Z.
+- `update.sh` testé sur clone avec origine nue locale : saisies invalides refusées, branche existante refusée, annulation, push OK (Cargo.toml + Cargo.lock seuls modifiés). Workflow GitHub non testable en local.
+- Release v0.1.0 (tag manuel, ancien `release.yml`) : publiée avec `xdongle_0.1.0_amd64.deb`.
+
 ## 2026-12-20 — B01 — Dongle 02e6 bloqué : boot +65 s, sortie de veille +65 s
 
 ### Constat (diagnostic initial du backlog, résumé)

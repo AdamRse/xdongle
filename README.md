@@ -30,8 +30,18 @@ sudo apt install ./xdongle_*_amd64.deb
 - **Installer le paquet vaut acceptation des conditions d'utilisation Microsoft du firmware** (affichées pendant l'installation) : le firmware des 4 modèles de dongle est téléchargé depuis Windows Update dans `/usr/lib/firmware/xdongle` (internet nécessaire).
 - Si le téléchargement échoue (pas de réseau) : le paquet s'installe quand même ; relancer plus tard `sudo xdongle-fetch-firmware --all`.
 - Installe `/usr/bin/xdongled`, la règle udev, le service systemd et la règle `mt76x2u` dans `/usr/lib/…`, puis démarre le service si le dongle est branché.
-- Mise à jour : installer le nouveau `.deb` de la même façon.
-- Publier une version (mainteneur) : mettre `version` à jour dans `Cargo.toml`, commiter, puis `git tag v<version> && git push origin v<version>` : GitHub construit le `.deb` et crée la release.
+- **Mise à jour** : installer le nouveau `.deb` de la même façon (`sudo apt install ./xdongle_*_amd64.deb`) : apt remplace l'ancienne version (service arrêté puis relancé, firmware déjà présent conservé, appairages conservés).
+- `.deb` construit en local : version `X.Y.Z+dev.<date>.<commit>` (ex. `0.2.0+dev.20261220.153012.gcf37003`), donc chaque nouveau build met à jour le précédent, et la version publiée suivante les remplace. `./scripts/build-deb.sh --release` : version exacte du `Cargo.toml` (utilisé par GitHub).
+
+### Publier une version (mainteneur)
+```bash
+./scripts/update.sh          # ou ./scripts/update.sh 0.2.1
+```
+1. Le script affiche la version actuelle et la dernière publiée, puis demande la nouvelle (`X.Y` ou `X.Y.Z` ; `X.Y` = `X.Y.0`, doit être plus récente).
+2. Il met `main` à jour, crée la branche `release/X.Y.Z`, change la version (`Cargo.toml`, `Cargo.lock`), lance format/clippy/tests, commite et pousse la branche (rien n'est poussé si une étape échoue). Il affiche le lien pour ouvrir la pull request.
+3. Fusionner la pull request sur GitHub : GitHub construit le `.deb`, crée le tag `vX.Y.Z` et publie la release (marquée « Latest »). Suivi : onglet *Actions*.
+4. En local : `git pull`.
+- Secours : `git tag vX.Y.Z && git push origin vX.Y.Z` (la version du `Cargo.toml` doit être `X.Y.Z`).
 
 ### Script (depuis les sources)
 Prérequis : Rust (voir « Reprendre le développement… », étape 3 : `./scripts/setup-dev.sh`), `cabextract` et `curl` pour le firmware.
@@ -199,7 +209,7 @@ Résultat attendu : service installé et en marche, dongle détecté, firmware t
 ### 7. Reprendre là où on en est
 L'état est indiqué en tête de `.docs/STATE.md`. La feuille de route (`.docs/ROADMAP.md`) est terminée : le travail se fait désormais tâche par tâche depuis `.docs/BACKLOG.md` (bugs, améliorations).
 
-**État au 2026-12-20 : feuille de route terminée** (paquet `.deb` testé sur matériel ; publication par tag GitHub pas encore essayée). Series X|S / Elite et autres dongles : codés, non testés faute de matériel. Suite : tâches de `.docs/BACKLOG.md`.
+**État au 2026-12-20 : feuille de route terminée** (paquet `.deb` testé sur matériel ; release v0.1.0 publiée par tag ; publication par PR `release/*` pas encore essayée). Series X|S / Elite et autres dongles : codés, non testés faute de matériel. Suite : tâches de `.docs/BACKLOG.md`.
 
 Diagnostics (sans `sudo` : le script compile puis demande le mot de passe ; consignes affichées, réponses `o`/`n`, résultats dans `outputs/`) :
 - `./scripts/deb-test.sh` (≈ 5 min) : construit et installe le paquet `.deb` (remplace l'installation par script), vérifie firmware/service/manette, puis `apt remove` et `apt purge`, et te laisse choisir l'état final (paquet, script ou rien).
@@ -217,10 +227,10 @@ Pour lancer une tâche : `git switch main && git pull`, puis dire à l'agent « 
 ## Structure du dépôt
 - `crates/xdongle-core/` : bibliothèque (USB, puce MT76, Wi-Fi/appairage, protocole), réutilisable dans d'autres logiciels.
 - `crates/xdongled/` : le service.
-- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), paquet (`build-deb.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh`, `dongle-report.sh`, `deb-test.sh`, `sleep-boot-test.sh` : étapes 04 à 11, B01).
+- `scripts/` : installation (`install.sh`, `uninstall.sh`, `fetch-firmware.sh`, `mt76x2u-guard.sh`), paquet (`build-deb.sh`), publication (`update.sh`), développement (`setup-dev.sh`), essais matériels (`gip-test.sh`, `uinput-test.sh`, `service-test.sh`, `perf-test.sh`, `rumble-test.sh`, `model-test.sh`, `dongle-report.sh`, `deb-test.sh`, `sleep-boot-test.sh` : étapes 04 à 11, B01).
 - `dist/` : règle udev et service systemd (installés par `install.sh`, adaptés à `/usr` dans le paquet).
 - `packaging/deb/` : scripts du paquet Debian (`preinst`, `postinst`, `prerm`, `postrm`), `control.in`, `copyright`.
-- `.github/workflows/` : CI (`ci.yml`) et publication du `.deb` sur tag `v*` (`release.yml`).
+- `.github/workflows/` : CI (`ci.yml`) et publication du `.deb` à la fusion d'une PR `release/*` ou sur tag `v*` (`release.yml`).
 - `.docs/` : documentation pour les agents (workflow, backlog, roadmap archivée, spécifications, protocole, état, historique).
 - `.claude/agents/` : sous-agents de Claude Code (`ref-reader` : lit le code de référence xone/xow et n'en rapporte qu'une synthèse, pour économiser des tokens).
 
