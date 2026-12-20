@@ -130,6 +130,8 @@ install_file() { # <mode> <source> <destination>
 install_file 0755 "$BIN" "$root/usr/local/bin/xdongled"
 install_file 0644 "$REPO/dist/70-xdongle.rules" "$root/etc/udev/rules.d/70-xdongle.rules"
 install_file 0644 "$REPO/dist/xdongled.service" "$root/etc/systemd/system/xdongled.service"
+# systemd only reads sleep hooks from /usr/lib.
+install_file 0755 "$REPO/dist/xdongle-sleep" "$root/usr/lib/systemd/system-sleep/xdongle"
 
 # 5. Keep the kernel Wi-Fi driver away from the dongle (needed: see SPECS).
 step "Keeping the Wi-Fi driver mt76x2u away from the dongle"

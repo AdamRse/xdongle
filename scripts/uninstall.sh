@@ -84,6 +84,13 @@ for f in \
     fi
 done
 
+# Sleep hook: only ours (the package installs its own at the same place).
+hook="$root/usr/lib/systemd/system-sleep/xdongle"
+if [ -f "$hook" ] && grep -q 'removed by scripts/uninstall.sh' "$hook"; then
+    for_path "$(dirname "$hook")" rm -f "$hook"
+    echo "Removed $hook"
+fi
+
 if [ "$purge" -eq 1 ] && [ -d "$root/usr/local/lib/firmware/xdongle" ]; then
     for_path "$root/usr/local/lib/firmware" rm -r "$root/usr/local/lib/firmware/xdongle"
     echo "Removed the firmware ($root/usr/local/lib/firmware/xdongle)"
