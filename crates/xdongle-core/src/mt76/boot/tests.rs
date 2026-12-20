@@ -29,6 +29,15 @@ fn cfg_writes(ops: &[Op], index: u16) -> Vec<u32> {
         .collect()
 }
 
+fn dev_mode_op(value: u16) -> Op {
+    Op::ControlOut {
+        request: regs::vend::DEV_MODE,
+        value,
+        index: 0,
+        data: Vec::new(),
+    }
+}
+
 fn dev_modes(ops: &[Op]) -> Vec<u16> {
     ops.iter()
         .filter_map(|op| match op {
@@ -136,8 +145,10 @@ fn waits_after_reset_before_mac_writes() {
     SLEEPS.with(|s| s.borrow_mut().clear());
     mt.load_firmware(&fw).unwrap();
     let sleeps = SLEEPS.with(|s| s.borrow().clone());
-    assert_eq!(sleeps.first(), Some(&FIRMWARE_RESET_DELAY));
-    // The delay comes before the first MULTI_WRITE (FCE_PSE_CTRL).
+    // Quiesce settle, then the reset delay.
+    assert_eq!(sleeps[..2], [QUIESCE_SETTLE, FIRMWARE_RESET_DELAY]);
+    // The delay comes before the first MULTI_WRITE after the reset
+    // (FCE_PSE_CTRL); the only one before is the MAC stop.
     let ops = chip.mock.ops();
     let reset = ops
         .iter()
@@ -151,9 +162,10 @@ fn waits_after_reset_before_mac_writes() {
             )
         })
         .unwrap();
-    let first_mac = ops
+    let multi: Vec<usize> = ops
         .iter()
-        .position(|op| {
+        .enumerate()
+        .filter(|(_, op)| {
             matches!(
                 op,
                 Op::ControlOut {
@@ -162,8 +174,129 @@ fn waits_after_reset_before_mac_writes() {
                 }
             )
         })
+        .map(|(i, _)| i)
+        .collect();
+    assert!(multi[0] < reset && reset < multi[1]);
+}
+
+#[test]
+fn quiesces_before_reset() {
+    let data = image();
+    let fw = Firmware::parse(&data).unwrap();
+    let chip = FakeChip::new();
+    chip.set_cfg(regs::FCE_DMA_ADDR, 0x01);
+    // Stale data left by the previous session on both endpoints.
+    chip.mock.push_bulk_in(BulkIn::Wlan, Ok(vec![1; 64]));
+    chip.mock.push_bulk_in(BulkIn::Event, Ok(vec![2; 16]));
+    chip.mock.push_bulk_in(BulkIn::Event, Ok(vec![3; 16]));
+    let mut mt = chip.mt76();
+    mt.load_firmware(&fw).unwrap();
+    let ops = chip.mock.ops();
+    let reset = ops
+        .iter()
+        .position(|op| *op == dev_mode_op(regs::DEV_MODE_RESET_IVB))
         .unwrap();
-    assert!(reset < first_mac);
+    let mac_stop = ops
+        .iter()
+        .position(|op| {
+            matches!(
+                op,
+                Op::ControlOut {
+                    request: regs::vend::MULTI_WRITE,
+                    index: 0x1004,
+                    data,
+                    ..
+                } if data[..] == [0, 0, 0, 0]
+            )
+        })
+        .unwrap();
+    let reads: Vec<usize> = ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| matches!(op, Op::BulkIn(_)))
+        .map(|(i, _)| i)
+        .collect();
+    // Every queued packet read, plus one empty read per endpoint.
+    assert_eq!(reads.len(), 5);
+    assert!(mac_stop < reads[0] && reads[4] < reset);
+}
+
+#[test]
+fn cold_start_skips_quiesce() {
+    let data = image();
+    let fw = Firmware::parse(&data).unwrap();
+    let chip = FakeChip::new();
+    let mut mt = chip.mt76();
+    mt.load_firmware(&fw).unwrap();
+    assert!(!chip.mock.ops().iter().any(|op| matches!(op, Op::BulkIn(_))));
+}
+
+#[test]
+fn keeps_reading_while_firmware_starts() {
+    let data = image();
+    let fw = Firmware::parse(&data).unwrap();
+    let chip = FakeChip::new();
+    let mut mt = chip.mt76();
+    mt.set_sleep(record_sleep);
+    SLEEPS.with(|s| s.borrow_mut().clear());
+    mt.load_firmware(&fw).unwrap();
+    let sleeps = SLEEPS.with(|s| s.borrow().clone());
+    // No idle gap: only short sleeps between reads.
+    assert!(sleeps.iter().all(|d| *d <= Duration::from_millis(20)));
+    let ops = chip.mock.ops();
+    let ivb = ops
+        .iter()
+        .position(|op| *op == dev_mode_op(regs::DEV_MODE_LOAD_IVB))
+        .unwrap();
+    let reads = ops[ivb..]
+        .iter()
+        .filter(|op| matches!(op, Op::ControlIn { .. }))
+        .count();
+    // About 500 ms / 15 ms keepalive reads, then the start poll.
+    assert!(reads > 30);
+}
+
+#[test]
+fn silent_chip_is_unresponsive() {
+    let data = image();
+    let fw = Firmware::parse(&data).unwrap();
+    let chip = FakeChip::new();
+    chip.mock.push_control_in(Err(UsbError::Timeout));
+    let mut mt = chip.mt76();
+    assert!(matches!(
+        mt.load_firmware(&fw),
+        Err(Mt76Error::Unresponsive)
+    ));
+    // Nothing sent to a chip that does not answer.
+    assert!(
+        !chip
+            .mock
+            .ops()
+            .iter()
+            .any(|op| matches!(op, Op::ControlOut { .. }))
+    );
+}
+
+#[test]
+fn bring_up_reports_hung_chip_after_reopen() {
+    let data = image();
+    let fw = Firmware::parse(&data).unwrap();
+    let first = FakeChip::new();
+    first.set_disconnect_after_ivb(true);
+    // Same device, no longer answering (B01: no re-enumeration happened).
+    let second = FakeChip::new();
+    second.mock.push_control_in(Err(UsbError::Timeout));
+    let mut open = |reconnect: bool| {
+        Ok(std::sync::Arc::clone(if reconnect {
+            &second.mock
+        } else {
+            &first.mock
+        }))
+    };
+    assert!(matches!(
+        bring_up_with(&mut open, &fw, no_sleep),
+        Err(Mt76Error::Unresponsive)
+    ));
 }
 
 #[test]
