@@ -54,8 +54,9 @@ const REAPPEAR_POLL: Duration = Duration::from_millis(500);
 /// Initialisation attempts. Seen on hardware: right after the reset of a
 /// running firmware (resume, crash, restart), the first init may time out
 /// (no answer to POWER_SAVING_OP, then a register write stalls); a second
-/// full reset and upload works.
-const INIT_ATTEMPTS: u32 = 3;
+/// full reset and upload works. No more: hammering a chip that keeps timing
+/// out left it unable to enumerate until a power cycle (B01).
+const INIT_ATTEMPTS: u32 = 2;
 const INIT_RETRY_DELAY: Duration = Duration::from_secs(1);
 /// Period of the latency summary in the debug log (`-v`).
 const STATS_PERIOD: Duration = Duration::from_secs(300);
@@ -75,6 +76,9 @@ impl fmt::Display for Unavailable {
 }
 
 impl std::error::Error for Unavailable {}
+
+const POWER_CYCLE_HINT: &str = "unplug the dongle for 10 s and plug it back in (the USB \
+     ports stay powered while the PC is off or asleep, so only unplugging resets it)";
 
 const GUARD_HINT: &str = "if this persists, the kernel Wi-Fi driver mt76x2u may be taking \
      the dongle back: run `sudo scripts/mt76x2u-guard.sh install`, then unplug and replug \
@@ -572,7 +576,9 @@ fn wait_reenumeration(old: &DongleInfo) -> Result<DongleInfo, UsbError> {
             return fresh.ok_or(UsbError::NotFound);
         }
         if Instant::now() >= deadline {
-            // No new address: maybe only the handle was invalidated.
+            // No new address: maybe only the handle was invalidated, or the
+            // chip hung (then the next read times out: Unresponsive).
+            log::info!("the dongle did not re-enumerate: reopening it as is");
             return dongles
                 .into_iter()
                 .find(same_port)
@@ -587,7 +593,9 @@ fn retryable(e: &Mt76Error) -> bool {
     matches!(e, Mt76Error::Timeout(_) | Mt76Error::Usb(UsbError::Timeout))
 }
 
-/// Turn an init error into a message with a hint for the user.
+/// Turn an init error into a message with a hint for the user. A chip that
+/// times out gives [`Unavailable`]: systemd must not restart the service and
+/// hammer it again (B01).
 fn explain(e: Mt76Error) -> anyhow::Error {
     let hint = match &e {
         Mt76Error::Usb(UsbError::PermissionDenied) => {
@@ -601,14 +609,27 @@ fn explain(e: Mt76Error) -> anyhow::Error {
         Mt76Error::Usb(UsbError::NotFound | UsbError::Disconnected) => {
             format!("the dongle disappeared; unplug and replug it; {GUARD_HINT}")
         }
-        Mt76Error::Timeout(_) => format!("unplug and replug the dongle; {GUARD_HINT}"),
+        Mt76Error::Unresponsive => POWER_CYCLE_HINT.to_owned(),
+        Mt76Error::Timeout(_) | Mt76Error::Usb(UsbError::Timeout) => {
+            format!("{POWER_CYCLE_HINT}; {GUARD_HINT}")
+        }
         _ => String::new(),
     };
-    if hint.is_empty() {
-        anyhow!("dongle initialisation failed: {e}")
+    let msg = if hint.is_empty() {
+        format!("dongle initialisation failed: {e}")
     } else {
-        anyhow!("dongle initialisation failed: {e}\nhint: {hint}")
+        format!("dongle initialisation failed: {e}\nhint: {hint}")
+    };
+    if gives_up(&e) {
+        Unavailable(msg).into()
+    } else {
+        anyhow!(msg)
     }
+}
+
+/// Init errors after which the service must stop for good.
+fn gives_up(e: &Mt76Error) -> bool {
+    retryable(e) || matches!(e, Mt76Error::Unresponsive)
 }
 
 #[cfg(test)]

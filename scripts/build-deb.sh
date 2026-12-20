@@ -92,6 +92,12 @@ grep -q '^ExecStart=/usr/bin/xdongled$' "$root/usr/lib/systemd/system/xdongled.s
     die "cannot set ExecStart in the systemd unit"
 grep -q "^$OWNED$" "$root/usr/lib/udev/rules.d/70-xdongle.rules" ||
     die "cannot update the header of the udev rule"
+install -d -m 0755 "$root/usr/lib/systemd/system-sleep"
+sed "s|^# Installed by scripts/install.sh, removed by scripts/uninstall.sh.$|$OWNED|" \
+    "$REPO/dist/xdongle-sleep" >"$root/usr/lib/systemd/system-sleep/xdongle"
+chmod 0755 "$root/usr/lib/systemd/system-sleep/xdongle"
+grep -q "^$OWNED$" "$root/usr/lib/systemd/system-sleep/xdongle" ||
+    die "cannot update the header of the sleep hook"
 
 # Documentation.
 install -D -m 0644 "$PKG/copyright" "$root/usr/share/doc/xdongle/copyright"

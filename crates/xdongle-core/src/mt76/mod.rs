@@ -52,6 +52,10 @@ pub enum Mt76Error {
     /// The chip did not reach the expected state in time.
     #[error("timed out waiting for {0}")]
     Timeout(&'static str),
+    /// The chip stopped answering USB transfers (hung MCU): only a power
+    /// cycle of the dongle (unplug and replug) brings it back.
+    #[error("the dongle does not answer")]
+    Unresponsive,
     /// Invalid argument passed by the caller.
     #[error("invalid argument: {0}")]
     InvalidArgument(&'static str),

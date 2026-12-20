@@ -3,6 +3,25 @@
 Ne pas lire par défaut. Consulter par `grep -n` si une piste de `STATE.md` y renvoie.
 Ajouts : en tête, sections datées, contenu retiré de `STATE.md` tel quel.
 
+## 2026-12-20 — B01 — Dongle 02e6 bloqué : boot +65 s, sortie de veille +65 s
+
+### Constat (diagnostic initial du backlog, résumé)
+- Boot : 1 min 12 « kernel », écrans noirs ; `usb 1-7: device descriptor read/64, error -110` 4,5 → 47 s, puis `not accepting address` jusqu'à 70 s. Énumération sérialisée sur le hub racine : `1-6.1` attend jusqu'à 47,5 s. Noyau : « attempt power cycle » du port sans effet.
+- Veille S3 : mêmes tentatives, bureau ~65 s après `suspend exit`. Dongle débranché → normal.
+- Boot -4 (15/12) : `firmware already running: resetting it` → après load IVB, erreur USB → « dropped off the bus » → **aucune ré-énumération au journal noyau** (même adresse) → toutes les lectures en timeout → 3 essais × 6 relances systemd → `start-limit-hit`. Depuis : dongle plus énuméré.
+- Boots -9 à -5 : chemin reset + ré-upload OK à chaque boot/reprise (sans décrochage).
+
+### Analyse
+- Cause probable : puce plantée au démarrage du firmware sur reset à chaud, puis martelée. xone : un trou de ~500 ms après load IVB (LPM USB 2.0) fait décrocher une puce « à chaud », en boucle ; xone lit en continu (keepalive) et vide les EP (quiesce) avant le reset. Xdongle faisait un `sleep(500 ms)`.
+- Aucun projet (xone, xow, mainline) ne réinitialise MCU/USB à l'arrêt : firmware résident = normal.
+- Noyau : `early_stop` (par port) limite à 2 essais mais `ignore_event` persiste : rebranchement ignoré tant que `early_stop` ≠ 0 → refusé par l'utilisateur. `usbcore.initial_descriptor_timeout` (5000 ms) non touché.
+
+### Fait
+- `mt76::boot` : quiesce avant reset, keepalive pendant le démarrage, `Mt76Error::Unresponsive` (1ʳᵉ lecture ou lecture après réouverture en timeout).
+- `service` : 2 tentatives, timeouts/Unresponsive → sortie 69 + consigne « unplug the dongle for 10 s ».
+- udev : `power/usb2_hardware_lpm` = 0. Hook systemd-sleep (stop/start).
+- Test : `scripts/sleep-boot-test.sh` (+ `--after-reboot`).
+
 ## 2026-12-12 — étape 11 (retiré de STATE)
 - (06) warn « did not answer… » trompeur après reset à chaud : HISTORY étape 10.
 - Veille (06) : `SuspendWatch` (BOOTTIME − MONOTONIC, toutes les 2 s) → `End::Resumed` ; `End::Unplugged` → `wait_dongle` 10 s (vide la file : messages des anciens lecteurs) → ré-init complète ; sinon fin.

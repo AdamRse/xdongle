@@ -34,6 +34,8 @@ pub enum Op {
     },
     /// Bulk OUT message.
     BulkOut(Vec<u8>),
+    /// Bulk IN read attempt.
+    BulkIn(BulkIn),
 }
 
 /// Computes the answer of a control IN request (`request`, `value`, `index`)
@@ -209,6 +211,7 @@ impl UsbTransport for MockTransport {
             });
         }
         let mut s = self.lock();
+        s.ops.push(Op::BulkIn(ep));
         let queue = match ep {
             BulkIn::Wlan => &mut s.wlan_in,
             BulkIn::Event => &mut s.event_in,

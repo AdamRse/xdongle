@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Xdongle: systemd-sleep hook (/usr/lib/systemd/system-sleep/xdongle).
+# Installed by scripts/install.sh, removed by scripts/uninstall.sh.
+#
+# Before sleeping, stop the service: controllers turned off, radio and LED
+# off, so the dongle sleeps in a known state. After waking up, start it again
+# a little later (asynchronously: the desktop must not wait for the dongle,
+# and the USB devices may still be resetting).
+# Arguments: $1 = pre|post, $2 = suspend|hibernate|hybrid-sleep|...
+
+MARK=/run/xdongle-sleep-stopped
+
+case "$1" in
+pre)
+    if systemctl is-active --quiet xdongled.service; then
+        touch "$MARK"
+        systemctl stop xdongled.service
+    fi
+    ;;
+post)
+    if [ -e "$MARK" ]; then
+        rm -f "$MARK"
+        systemd-run --quiet --collect --on-active=2 \
+            systemctl --no-block start xdongled.service ||
+            systemctl --no-block start xdongled.service
+    fi
+    ;;
+esac
+exit 0

@@ -5,14 +5,16 @@
 //! firmware from xow (`Mt76::loadFirmware`, `dongle/mt76.cpp`,
 //! GPL-2.0-or-later): reset the IVB then upload again. xone only restarts the
 //! resident firmware, which is wrong when `mt76x2u` loaded MediaTek's generic
-//! firmware first (see `.docs/PROTOCOL.md` §2).
+//! firmware first (see `.docs/PROTOCOL.md` §2). Quiesce before the reset and
+//! keepalive reads after the start from xone (`xone_mt76_quiesce`,
+//! `xone_mt76_wait_keepalive`, `transport/mt76.c`, GPL-2.0-or-later).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::message::command_info;
 use super::{Mt76, Mt76Error, Result, regs};
 use crate::firmware::Firmware;
-use crate::usb::{UsbError, UsbTransport};
+use crate::usb::{BulkIn, UsbError, UsbTransport};
 
 /// Delay after the firmware start: the chip briefly drops off the USB bus
 /// (xone: 500 ms).
@@ -21,6 +23,17 @@ pub const FIRMWARE_START_DELAY: Duration = Duration::from_millis(500);
 /// Delay after the firmware reset before touching MAC registers (mainline
 /// mt76x2u: 5-10 ms; doubled for margin).
 pub const FIRMWARE_RESET_DELAY: Duration = Duration::from_millis(20);
+
+/// Period of the keepalive reads during [`FIRMWARE_START_DELAY`]. xone: after
+/// an idle gap of a few hundred ms (USB 2.0 LPM), the first access makes a
+/// warm chip drop off the bus, in a loop; 10-20 ms gaps are fine.
+const KEEPALIVE_PERIOD: Duration = Duration::from_millis(15);
+
+/// Quiesce before a firmware reset (xone): settle time after stopping the
+/// MAC, then drain of each IN endpoint with short reads, bounded in time.
+const QUIESCE_SETTLE: Duration = Duration::from_millis(20);
+const DRAIN_READ_TIMEOUT: Duration = Duration::from_millis(20);
+const DRAIN_MAX: Duration = Duration::from_millis(250);
 
 /// Outcome of [`Mt76::load_firmware`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,10 +74,20 @@ where
         drop(mt);
         mt = Mt76::new(open(true)?);
         mt.set_sleep(sleep);
-        mt.wait_firmware_started()?;
+        // A chip that no longer answers here hung instead of restarting:
+        // hammering it makes things worse (B01, seen on hardware).
+        mt.wait_firmware_started().map_err(unresponsive)?;
     }
     mt.init_radio()?;
     Ok(mt)
+}
+
+/// A transfer timeout means the chip stopped answering.
+fn unresponsive(e: Mt76Error) -> Mt76Error {
+    match e {
+        Mt76Error::Usb(UsbError::Timeout) => Mt76Error::Unresponsive,
+        other => other,
+    }
 }
 
 /// Map an error seen after the firmware start: USB errors mean the chip is
@@ -88,9 +111,12 @@ impl<T: UsbTransport> Mt76<T> {
     /// Upload and start Microsoft's firmware. A firmware already running
     /// (ours from a previous run, or MediaTek's from `mt76x2u`) is reset
     /// first, then replaced.
+    /// A chip that does not answer the first register read is reported as
+    /// [`Mt76Error::Unresponsive`].
     pub fn load_firmware(&mut self, fw: &Firmware<'_>) -> Result<FirmwareStart> {
-        if self.firmware_running()? {
+        if self.firmware_running().map_err(unresponsive)? {
             log::info!("a firmware is already running: resetting it");
+            self.quiesce()?;
             self.reset_firmware()?;
         }
         log::debug!(
@@ -109,7 +135,9 @@ impl<T: UsbTransport> Mt76<T> {
         if let Err(e) = self.dev_mode(regs::DEV_MODE_LOAD_IVB) {
             return usb_drop(e);
         }
-        self.sleep(FIRMWARE_START_DELAY);
+        if let Err(e) = self.keepalive(FIRMWARE_START_DELAY) {
+            return usb_drop(e);
+        }
         match self.wait_firmware_started() {
             Ok(()) => Ok(FirmwareStart::Running),
             Err(e) => usb_drop(e),
@@ -124,6 +152,41 @@ impl<T: UsbTransport> Mt76<T> {
         } else {
             Err(Mt76Error::Timeout("firmware start"))
         }
+    }
+
+    /// Read `FCE_DMA_ADDR` every [`KEEPALIVE_PERIOD`] for about `total`,
+    /// instead of an idle sleep (see [`KEEPALIVE_PERIOD`]).
+    fn keepalive(&self, total: Duration) -> Result<()> {
+        let rounds = total.as_millis() / KEEPALIVE_PERIOD.as_millis();
+        for _ in 0..rounds {
+            self.read_reg(regs::FCE_DMA_ADDR | regs::CFG)?;
+            self.sleep(KEEPALIVE_PERIOD);
+        }
+        Ok(())
+    }
+
+    /// Stop the MAC and drain what the previous session left on the IN
+    /// endpoints before resetting the firmware (xone `xone_mt76_quiesce`).
+    fn quiesce(&self) -> Result<()> {
+        self.write_reg(regs::MAC_SYS_CTRL, 0)?;
+        self.sleep(QUIESCE_SETTLE);
+        // Init time only: no allocation constraint here.
+        let mut buf = vec![0u8; BulkIn::Wlan.transfer_len()];
+        for ep in [BulkIn::Wlan, BulkIn::Event] {
+            let deadline = Instant::now() + DRAIN_MAX;
+            let mut drained = 0usize;
+            while Instant::now() < deadline {
+                match self.usb.bulk_in(ep, &mut buf, DRAIN_READ_TIMEOUT) {
+                    Ok(n) => drained += n,
+                    Err(UsbError::Timeout) => break,
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            if drained > 0 {
+                log::debug!("drained {drained} stale bytes from {ep:?}");
+            }
+        }
+        Ok(())
     }
 
     fn dev_mode(&self, value: u16) -> Result<()> {
