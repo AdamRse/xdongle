@@ -2,12 +2,18 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Xdongle package: download the Microsoft firmware of the dongles, release a
 # plugged-in dongle from mt76x2u and start the service if it is plugged in.
+# Also run on upgrades (the old prerm stopped the service): firmware already
+# present and valid is kept, the service is started again.
 set -e
 
 FW=/usr/lib/firmware/xdongle
 
 case "$1" in
 configure)
+    # $2: previously configured version (empty on a first install).
+    if [ -n "$2" ]; then
+        echo "xdongle: upgrading from $2"
+    fi
     cat <<MSG
 xdongle: the dongle firmware is proprietary software owned by Microsoft.
          It is downloaded from Windows Update and is subject to the
