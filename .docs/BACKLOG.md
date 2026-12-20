@@ -7,6 +7,12 @@ Nouvelle tâche : `## BXX — titre` (numéro suivant), puis ligne `**Statut** �
 
 ---
 
+## B02 — Mise à jour du paquet et publication des versions
+
+**Statut** : En cours · **Priorité** : haute · **Signalé** : 2026-12-20
+
+- Demande : un `.deb` plus récent met à jour le driver installé ; script de montée de version (X.Y / X.Y.Z) → branche `release/X.Y.Z` → PR fusionnée = release GitHub avec le `.deb`.
+
 ## B01 — Dongle 02e6 bloqué : boot +65 s, sortie de veille +65 s, écrans noirs
 
 **Statut** : Fait (validé sur matériel 2026-12-20) · **Priorité** : haute · **Signalé** : 2026-12-20 · **Modèle** : 02e6
