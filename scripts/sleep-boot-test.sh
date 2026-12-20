@@ -95,7 +95,8 @@ after_reboot() {
         journalctl -b -u xdongled --no-pager -o short-monotonic 2>/dev/null | head -40
         echo "== this boot: kernel usb errors"
         journalctl -b -k --no-pager -o cat 2>/dev/null |
-            grep -E 'device descriptor read|not accepting address|setup device command' | head -20
+            grep -E 'device descriptor read|not accepting address|setup device command' | head -20 ||
+            true
     } >"$f" 2>&1
     record boot_kernel "$(systemd-analyze 2>/dev/null | head -1 | grep -oE '[0-9.min ]+s \(kernel\)' || echo '?')"
     record boot_usb_errors "$(journalctl -b -k --no-pager -o cat 2>/dev/null |
@@ -189,7 +190,7 @@ for ((c = 1; c <= CYCLES; c++)); do
         journalctl -u xdongled --no-pager -o short-monotonic --since "$since" 2>/dev/null
         echo "== kernel usb"
         journalctl -k --no-pager -o short-monotonic --since "$since" 2>/dev/null |
-            grep -E 'usb 1-|PM: suspend|descriptor|not accepting' | head -40
+            grep -E 'usb 1-|PM: suspend|descriptor|not accepting' | head -40 || true
     } >"$f" 2>&1
     record "sleep${c}_usb_errors" "$(usb_errors "$since")"
     record "sleep${c}_service_after" "$active"
